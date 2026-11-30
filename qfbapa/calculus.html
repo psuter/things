@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Region Calculus Notes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 860px; }
+  .doc { font: 17px/1.65 "Source Serif 4", Georgia, serif; }
+  .doc h2 { margin-top: 48px; }
+  .doc h3 { font: 600 18px Inter, sans-serif; margin: 28px 0 8px; }
+  .doc p, .doc li { margin: 0 0 10px; }
+  .def, .rule, .thm { border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    background: var(--surface); border-radius: 0 10px 10px 0; padding: 12px 16px; margin: 14px 0; }
+  .rule { border-left-color: var(--good); }
+  .thm { border-left-color: var(--num); }
+  .tag { font: 600 12px Inter, sans-serif; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); display: block; margin-bottom: 4px; }
+  .doc code { font: 14px "JetBrains Mono", monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .m { font-style: italic; }
+  table.data { border-collapse: collapse; width: 100%; font: 14px Inter, sans-serif; margin: 12px 0; }
+  table.data th, table.data td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+  table.data th:first-child, table.data td:first-child { text-align: left; }
+  table.data th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .why { color: var(--muted); font-size: 15.5px; }
+  .back { font: 14px Inter, sans-serif; }
+</style>
+</head>
+<body>
+<button class="theme-toggle" id="theme" aria-label="Toggle dark mode">◐</button>
+<main>
+<header class="hero">
+  <p class="back"><a href="index.html">← The formalization</a> · <a href="writeup.html">Summary write-up</a></p>
+  <h1>A calculus of constrained regions</h1>
+  <p>Working notes on a smaller encoding of QFBAPA conjunctions into linear arithmetic. The
+  goal: derive, by steps that each have a short logical justification, how many integer
+  variables a formula really needs, instead of one per Venn region (2<sup>N</sup>) or a guessed
+  set of anonymous regions (Kuncak–Rinard). Status: most rules are now proved in Lean
+  (<code>Sets/QFBAPA/Calculus/</code>); the <a href="writeup.html">summary write-up</a> lists
+  what is proved and what is open, and supersedes the status remarks below where they
+  differ.</p>
+</header>
+
+<div class="doc">
+
+<h2>1 · The setting</h2>
+
+<p>We consider a <b>conjunction</b> φ of QFBAPA atoms over set variables
+<span class="m">s</span>₁, …, <span class="m">s<sub>N</sub></span>, interpreted as finite sets in an
+infinite domain (as in the soundness of §3.1; see the formalization). Individual elements
+<span class="m">x</span> are encoded as set variables with |<span class="m">x</span>| = 1, as in §4 of the
+VMCAI paper.</p>
+
+<div class="def"><span class="tag">Definition · profile, region</span>
+A <b>profile</b> is a subset <span class="m">P</span> ⊆ {<span class="m">s</span>₁, …, <span class="m">s<sub>N</sub></span>}, equivalently a
+vector in {0,1}<sup>N</sup>. In an interpretation, the <b>region</b> of <span class="m">P</span> is the set of
+elements that belong exactly to the sets in <span class="m">P</span>. The 2<sup>N</sup> regions partition the
+universe. A set term <span class="m">t</span> <b>contains</b> profile <span class="m">P</span>, written
+⟦<span class="m">t</span>⟧<sub>P</sub> = 1, if <span class="m">t</span>, read as a propositional formula with
+<span class="m">s</span> true iff <span class="m">s</span> ∈ <span class="m">P</span>, is true. Then
+|<span class="m">t</span>| = Σ<sub>⟦t⟧<sub>P</sub>=1</sub> |region <span class="m">P</span>|. (In Lean:
+<code>Interp.region</code>, <code>SetTerm.memb</code>, <code>SetTerm.card_eval</code>.)
+</div>
+
+<h2>2 · Two kinds of atoms</h2>
+
+<div class="def"><span class="tag">Definition · zero facts</span>
+A <b>zero fact</b> is a set term <span class="m">z</span> that φ forces to be empty, read off a
+<em>top-level, positive</em> atom:
+<ul>
+  <li><span class="m">S</span> ⊆ <span class="m">T</span> gives <span class="m">S</span> \ <span class="m">T</span>;</li>
+  <li><span class="m">S</span> = <span class="m">T</span> gives <span class="m">S</span> \ <span class="m">T</span> and <span class="m">T</span> \ <span class="m">S</span>;</li>
+  <li><span class="m">S</span> ∩ <span class="m">T</span> = ∅, or |<span class="m">S</span>| = 0, gives <span class="m">S</span> ∩ <span class="m">T</span>, or <span class="m">S</span>;</li>
+  <li>with elements as singletons: <span class="m">x</span> ∈ <span class="m">S</span> gives {<span class="m">x</span>} \ <span class="m">S</span>;
+      <span class="m">x</span> ∉ <span class="m">S</span> gives {<span class="m">x</span>} ∩ <span class="m">S</span>; <span class="m">x</span> ≠ <span class="m">y</span> gives
+      {<span class="m">x</span>} ∩ {<span class="m">y</span>} (valid because |{<span class="m">x</span>}| = |{<span class="m">y</span>}| = 1).</li>
+</ul>
+</div>
+
+<div class="def"><span class="tag">Definition · Boolean skeleton, allowed profiles</span>
+The <b>Boolean skeleton</b> of φ is the propositional formula
+Z(φ) = ⋀<sub>z</sub> ¬⟦<span class="m">z</span>⟧ over the zero facts. A profile is <b>allowed</b> if it
+satisfies Z(φ). In every model of φ, the regions of profiles that are not allowed are empty.
+Example: <span class="m">A</span> ⊆ <span class="m">B</span> contributes <span class="m">A</span> → <span class="m">B</span>.
+</div>
+
+<div class="def"><span class="tag">Definition · counting terms, signature</span>
+The <b>counting terms</b> <span class="m">t</span>₁, …, <span class="m">t<sub>d</sub></span> are all other set terms whose size
+φ mentions: the cardinalities in arithmetic atoms, the singleton terms |{<span class="m">x</span>}| = 1, and the
+differences <span class="m">S</span> \ <span class="m">T</span> of set atoms that are <em>not</em> zero facts (under
+negation or disjunction). The <b>signature</b> of a profile is
+σ(<span class="m">P</span>) = (⟦<span class="m">t</span>₁⟧<sub>P</sub>, …, ⟦<span class="m">t<sub>d</sub></span>⟧<sub>P</sub>) ∈ {0,1}<sup>d</sup>.
+Sig(φ) is the set of signatures of the <em>allowed</em> profiles.
+</div>
+
+<p>So φ = Z(φ) ∧ A(φ), where A(φ) is the arithmetic part: a linear-arithmetic formula over the
+values |<span class="m">t</span>₁|, …, |<span class="m">t<sub>d</sub></span>| (and φ's own integer variables).</p>
+
+<h2>3 · The key observation</h2>
+
+<div class="thm"><span class="tag">Proposition (cone formulation)</span>
+φ is satisfiable if and only if A(φ) has a solution in which the vector
+<span class="m">b</span> = (|<span class="m">t</span>₁|, …, |<span class="m">t<sub>d</sub></span>|) lies in the <b>integer cone</b>
+of Sig(φ), that is, <span class="m">b</span> = Σ<sub>σ ∈ Sig(φ)</sub> <span class="m">k</span><sub>σ</sub> σ for some integers
+<span class="m">k</span><sub>σ</sub> ≥ 0.
+<p class="why">Why. (⇒) In a model, the not-allowed regions are empty, so
+<span class="m">b</span> = Σ<sub>allowed P</sub> |region P| · σ(<span class="m">P</span>); group the profiles by signature.
+(⇐) For each σ, pick one allowed profile with that signature and put
+<span class="m">k</span><sub>σ</sub> fresh elements in its region (the domain is infinite). Only allowed regions are
+nonempty, so the zero facts hold, and every counting term gets its value from
+<span class="m">b</span>, so A(φ) holds.</p>
+</div>
+
+<p>The skeleton decides <em>which</em> vectors generate the cone; the arithmetic decides which
+<span class="m">b</span> is needed. The rules below shrink one or the other.</p>
+
+<h2>4 · The rules</h2>
+
+<p>Each rule turns the problem into an equisatisfiable one. They are stated for the encoding
+E(φ): A(φ) with each |<span class="m">t<sub>i</sub></span>| replaced by Σ<sub>σ<sub>i</sub>=1</sub> <span class="m">k</span><sub>σ</sub>, plus
+<span class="m">k</span><sub>σ</sub> ≥ 0.</p>
+
+<div class="rule"><span class="tag">Rule Zero</span>
+A zero fact <span class="m">z</span> removes every profile with ⟦<span class="m">z</span>⟧ = 1, and its atom leaves no
+arithmetic behind.
+<p class="why">Sound and complete because those regions are empty in every model (Section 2).
+Kuncak–Rinard (§4.2) make the corresponding remark for their bound: positive set constraints
+(<span class="m">c<sub>i</sub></span> = 0) do not increase N. Proved in Lean, together with Merge (<code>zero_merge_correct</code>).</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Merge</span>
+Allowed profiles with the same signature share one variable <span class="m">k</span><sub>σ</sub>.
+<p class="why">No counting term distinguishes them, so only their total size matters (the
+Proposition). Number of variables: |Sig(φ)| ≤ min(#allowed profiles, 2<sup>d</sup>). In Lean: one variable per signature of an allowed region, on a canonical
+representative of its class (<code>mergeEnv</code>, <code>zero_merge_correct</code>).</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Split</span>
+For φ = φ₁ ∧ φ₂, encode each part over its own variables and link them on the shared ones: the
+VMCAI 2011 decomposition (Theorems 2–3, and the repaired hypertree reduction), applied to
+skeletons and signatures separately.
+<p class="why">Proved in the formalization (<code>theorem3</code>, <code>toLIADecomp_correct</code>,
+<code>toLIAHypertree_correct</code>) for the plain region encoding; combining it with Zero and Merge
+is still to be stated.</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Sparse</span>
+At most <span class="m">g</span>(<span class="m">d</span>) of the <span class="m">k</span><sub>σ</sub> need to be nonzero, where
+<span class="m">g</span>(<span class="m">d</span>) = max{<span class="m">n</span> | 2<sup>n</sup> ≤ (<span class="m">n</span>+1)<sup>d</sup>} ≤ 4<span class="m">d</span>², and
+<span class="m">d</span> counts <em>only</em> the counting terms.
+<p class="why">Kuncak–Rinard's Theorem 2, proved in the formalization
+(<code>Sparse.theorem2</code>, <code>sparse_model_poly</code>). This is the only nondeterministic rule:
+it is useful for finding models, not for refuting.</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Project</span>
+If the integer cone of Sig(φ) is described by linear inequalities on <span class="m">b</span> alone, replace
+the region variables by those inequalities on the cardinalities themselves: <b>no region
+variables at all</b>.
+<p class="why">This holds when the real cone and the integer cone agree on integer points, for
+instance when the matrix whose rows are the signatures is <b>totally unimodular</b> (every square
+submatrix has determinant 0 or ±1): then any integer <span class="m">b</span> in the real cone has an integer
+decomposition. A classical sufficient condition is that the counting terms form a <b>laminar
+family</b> on the allowed profiles (any two are nested or disjoint); the inequalities then say
+that each term's size is at least the sum of its maximal sub-terms, with equality when no
+allowed profile lies in the term but outside all of them. Proved in Lean for laminar families (<code>laminar_project</code>,
+<code>project_laminar</code>): the encoding has one integer variable and one inequality per
+counting term, and no region variables. For totally unimodular signature matrices, the rational relaxation is exact
+(<code>tu_integral</code>, <code>relax_exact_of_tu</code>): Carathéodory, then a nonsingular square
+block, then Cramer's rule with determinant ±1.</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Treewidth</span>
+Given a tree decomposition of the conjunction (bags of set variables on a forest, each
+conjunct inside some bag, each variable's bags forming a subtree), give every bag its own
+region variables and require that adjacent bags agree on the regions of their shared variables.
+With bags of at most <span class="m">w</span> + 1 variables: at most <span class="m">m</span>·2<sup><span class="m">w</span>+1</sup> region variables.
+<p class="why">Proved in the formalization (<code>toLIATree_correct</code>,
+<code>card_regionVars_le</code>, in <code>Calculus/Treewidth.lean</code>), using the same forest gluing as
+§3.3. It strictly generalizes the hypertree reduction: a cycle of pairwise terms
+|<span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>i+1</sub></span>| needs one hyperedge over all variables in §3.3, but
+bags of size 3 here (8(<span class="m">N</span>−2) variables instead of 2<sup><span class="m">N</span></sup>). Finding a good
+decomposition is a heuristic matter (min-fill, min-degree); the theorem only needs a decidable
+check of the given one.</p>
+</div>
+
+<div class="rule"><span class="tag">Rule Sunflower / Equidistant</span>
+From |<span class="m">x<sub>i</sub></span>| = <span class="m">k</span> and |<span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>j</sub></span>| = λ ≥ 1 for <span class="m">N</span> sets with <span class="m">N</span> large
+relative to δ = <span class="m">k</span> − λ, conclude the zero facts <span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>j</sub></span> ⊆ <span class="m">x<sub>m</sub></span>.
+All the sets then share one core, and the regions of weight between 2 and <span class="m">N</span> − 1 are empty.
+<p class="why">The first rule whose zero facts come from the <em>arithmetic</em>, through a
+combinatorial theorem the LP relaxation cannot see. Proved in Lean, with these thresholds:</p>
+<ul class="why">
+  <li>λ ≤ δ and <span class="m">N</span> ≥ δ² + δ + 2. This is sharp, via Deza's equidistant-code theorem and
+  <code>equidistant_sunflower</code>.</li>
+  <li><span class="m">N</span> ≥ δ² + δ + 3 and <span class="m">N</span> &gt; λ + 2 (<code>equidistant_sunflower_gt</code>). This is one above the sharp
+  Deza–Frankl / Vanstone bound, max(λ + 2, δ² + δ + 1), which is cited but not proved.</li>
+</ul>
+<p class="why">After the rule, the formula <span class="m">|U|</span> = <span class="m">u</span> ∧ ⋀|<span class="m">x<sub>i</sub></span>| = <span class="m">k</span> ∧ ⋀|<span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>j</sub></span>| = λ
+is decided by λ + <span class="m">N</span>(<span class="m">k</span> − λ) ≤ <span class="m">u</span> (<code>sunflower_exact</code>). This is the first theorem of the
+form "after the rules, the encoding is exact".</p>
+</div>
+
+<div class="rule"><span class="tag">Heuristic Symmetry</span>
+If a permutation of the set variables preserves the formula, look for a symmetric model
+first: one variable per orbit of profiles, one row per orbit of terms (the Kramer–Mesner
+method of design theory).
+<p class="why">Incomplete over the integers, but exact over the rationals, since averaging a
+model over the group gives a symmetric one. On Kuncak–Rinard's (E) it gives 188 variables,
+7 rows and a closed-form model in 0.2 s. The LP-guided search fails there
+(<code>tools/guided_sparse.py</code>).</p>
+</div>
+
+<h2>5 · Bounds the calculus gives</h2>
+
+<ul>
+  <li>Variables after Zero and Merge: |Sig(φ)| ≤ min(#models of the skeleton, 2<sup>d</sup>).</li>
+  <li>A chain <span class="m">A</span>₁ ⊆ … ⊆ <span class="m">A<sub>n</sub></span> allows <span class="m">n</span> + 1 profiles instead of 2<sup>n</sup>.</li>
+  <li>A laminar family of <span class="m">d</span> counting terms: no region variables, O(<span class="m">d</span>) inequalities.</li>
+  <li>A tree decomposition of width <span class="m">w</span>: at most <span class="m">m</span>·2<sup><span class="m">w</span>+1</sup> region variables (Treewidth).</li>
+  <li><b>Lower bound.</b> For pairwise counting terms over a term graph <span class="m">G</span>, no encoding by
+  linear inequalities (even with auxiliary variables) is smaller than about 2<sup>tw(<span class="m">G</span>)</sup>
+  on minor-closed classes, and 2<sup>Ω(<span class="m">n</span>)</sup> for the complete graph. So Treewidth is
+  essentially optimal among such encodings. Sparse escapes because it uses integrality; whether a constant-dependent choice of polynomially many regions can always work is open.</li>
+  <li>Nonempty signatures needed: at most <span class="m">g</span>(<span class="m">d</span>) ≤ 4<span class="m">d</span>² (Sparse).</li>
+</ul>
+
+<h2>6 · Worked example</h2>
+
+<p>The paper's §3.1 example, |<span class="m">A</span>| &gt; 1 ∧ <span class="m">A</span> ⊆ <span class="m">B</span> ∧ |<span class="m">B</span> ∩ <span class="m">C</span>| ≤ 2:</p>
+<ol>
+  <li><b>Zero.</b> <span class="m">A</span> ⊆ <span class="m">B</span> forbids the profiles in <span class="m">A</span> \ <span class="m">B</span>:
+  <span class="m">A</span>∩<span class="m">B</span>ᶜ∩<span class="m">C</span>ᶜ and <span class="m">A</span>∩<span class="m">B</span>ᶜ∩<span class="m">C</span> (the paper's <span class="m">k</span>₁ and <span class="m">k</span>₅). Six profiles remain.</li>
+  <li><b>Merge.</b> The counting terms are |<span class="m">A</span>| and |<span class="m">B</span> ∩ <span class="m">C</span>|. Signatures: (0,0) for
+  <span class="m">k</span>₀, <span class="m">k</span>₂, <span class="m">k</span>₃; (1,0) for <span class="m">k</span>₄; (0,1) for <span class="m">k</span>₆; (1,1) for <span class="m">k</span>₇. Four
+  variables instead of eight.</li>
+  <li><b>Project.</b> The four signatures are all of {0,1}², whose cone is the whole nonnegative
+  quadrant. The encoding is |<span class="m">A</span>| ≥ 2 ∧ |<span class="m">B</span> ∩ <span class="m">C</span>| ≤ 2 with both sizes ≥ 0:
+  no region variables, and satisfiability is immediate.</li>
+</ol>
+
+<h2>7 · Measurements on the cade07 benchmarks</h2>
+
+<p>The 15 <code>cade07</code> benchmarks of the paper's evaluation (Fig. 4), with elements as
+singletons. Zero uses only top-level positive atoms. The columns: <b>N</b> set variables;
+<b>paper</b> the "Venn regs." column of Fig. 4 (regions created during the incremental run,
+so not the same measure, which is why it can exceed 2<sup>N</sup>); <b>Zero</b> allowed profiles;
+<b>Merge</b> distinct signatures without Zero; <b>Zero+Merge</b> the variables of the encoding;
+<b>d</b> distinct counting terms.</p>
+
+<table class="data">
+<thead><tr><th>bench</th><th>N</th><th>2<sup>N</sup></th><th>paper</th><th>Zero</th><th>Merge</th><th>Zero+Merge</th><th>d</th><th>laminar</th></tr></thead>
+<tbody>
+<tr><td>vc1</td><td>1</td><td>2</td><td>2</td><td>2</td><td>2</td><td><b>2</b></td><td>2</td><td>yes</td></tr>
+<tr><td>vc2</td><td>2</td><td>4</td><td>4</td><td>3</td><td>4</td><td><b>3</b></td><td>3</td><td>yes</td></tr>
+<tr><td>vc2a</td><td>6</td><td>64</td><td>28</td><td>21</td><td>8</td><td><b>6</b></td><td>4</td><td></td></tr>
+<tr><td>vc2b</td><td>6</td><td>64</td><td>28</td><td>24</td><td>8</td><td><b>8</b></td><td>4</td><td></td></tr>
+<tr><td>vc3</td><td>2</td><td>4</td><td>4</td><td>4</td><td>4</td><td><b>4</b></td><td>3</td><td></td></tr>
+<tr><td>vc3a</td><td>5</td><td>32</td><td>16</td><td>18</td><td>16</td><td><b>16</b></td><td>5</td><td></td></tr>
+<tr><td>vc3b</td><td>5</td><td>32</td><td>16</td><td>18</td><td>16</td><td><b>16</b></td><td>5</td><td></td></tr>
+<tr><td>vc4</td><td>5</td><td>32</td><td>80</td><td>6</td><td>16</td><td><b>5</b></td><td>5</td><td>yes</td></tr>
+<tr><td>vc4b</td><td>5</td><td>32</td><td>76</td><td>7</td><td>16</td><td><b>6</b></td><td>5</td><td></td></tr>
+<tr><td>vc5</td><td>7</td><td>128</td><td>168</td><td>8</td><td>16</td><td><b>5</b></td><td>5</td><td>yes</td></tr>
+<tr><td>vc5b</td><td>7</td><td>128</td><td>168</td><td>10</td><td>16</td><td><b>6</b></td><td>5</td><td></td></tr>
+<tr><td>vc6</td><td>6</td><td>64</td><td>32</td><td>24</td><td>40</td><td><b>15</b></td><td>6</td><td></td></tr>
+<tr><td>vc6a</td><td>17</td><td>131,072</td><td>596</td><td>176</td><td>512</td><td><b>26</b></td><td>12</td><td></td></tr>
+<tr><td>vc6b</td><td>17</td><td>131,072</td><td>1,120</td><td>176</td><td>512</td><td><b>26</b></td><td>12</td><td></td></tr>
+<tr><td>vc6c</td><td>17</td><td>131,072</td><td>596</td><td>192</td><td>512</td><td><b>32</b></td><td>12</td><td></td></tr>
+</tbody>
+</table>
+
+<ul>
+  <li><b>The rules compound.</b> On <code>vc6a</code>, Zero alone leaves 176 profiles and Merge alone 512
+  signatures; together, 26. Removing regions leaves far fewer signatures to tell apart.</li>
+  <li><b>Elements are where Zero pays off.</b> Memberships, non-memberships and distinctness of
+  elements are all zero facts, which is why the allocation benchmarks (<code>vc4</code>,
+  <code>vc5</code>) collapse.</li>
+  <li><b>Laminar cases</b> (<code>vc1</code>, <code>vc2</code>, <code>vc4</code>, <code>vc5</code>) need no region
+  variables under Project.</li>
+  <li><b>Hardest:</b> <code>vc3a</code>/<code>vc3b</code>, where |<span class="m">C</span> ∪ {<span class="m">x</span>}| cuts across everything.</li>
+</ul>
+<p class="small">Measured by enumerating all 2<sup>N</sup> profiles; this measures the rules, it is
+not an efficient implementation.</p>
+
+<h2>8 · Caveats and open questions</h2>
+<ul>
+  <li><b>Cost of the bound.</b> Counting allowed profiles is #SAT in general. The rules are
+  syntactic and local, and structure (chains, laminar families, decomposition) gives upper
+  bounds without counting.</li>
+  <li><b>Negations and disjunctions.</b> <span class="m">S</span> ≠ <span class="m">T</span> and set atoms under ∨ or →
+  are counting terms ("≥ 1"), not zero facts. Case splits would recover zero facts; how this
+  interacts with Project is open.</li>
+  <li><b>Beyond laminar.</b> When is the integer cone of a given set of 0/1 signatures
+  described by inequalities on <span class="m">b</span>, and how large is that description? Total
+  unimodularity is sufficient, not necessary; Kuncak–Rinard's <span class="m">X</span>₅ is an example of a
+  set of 0/1 vectors whose real and integer cones differ.</li>
+  <li><b>Combining with Split.</b> The decomposition theorems are proved for the plain region
+  encoding; the version over skeletons and signatures is to be stated and proved.</li>
+  <li><b>The hard core: intersection patterns.</b> Kuncak–Rinard's example (E),
+|<span class="m">U</span>| = 100 ∧ ⋀ |<span class="m">x<sub>i</sub></span> ∪ <span class="m">x<sub>j</sub></span>| = 30 ∧ ⋀ |<span class="m">x<sub>i</sub></span>| = 20,
+only prescribes the sizes of the sets and of their pairwise intersections. The projection of
+the region cone onto those sizes is the correlation polytope of the complete graph, whose
+linear descriptions are exponentially large. Formulas of this shape encode design theory:
+|<span class="m">U</span>| = 111 ∧ ⋀ |<span class="m">x<sub>i</sub></span>| = 11 ∧ ⋀ |<span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>j</sub></span>| = 1 over 111 sets
+says "a projective plane of order 10 exists" (false, Lam et al. 1989, by computer search), and
+the order-12 version is open.</li>
+  <li><b>Folklore?</b> See Section 9.</li>
+</ul>
+
+<h2>9 · Prior art (first search)</h2>
+<ul>
+  <li><b>Zero is folklore.</b> Kuncak, Nguyen and Rinard (JAR 2006) already note that if the
+  formula entails Boolean-algebra identities (|<span class="m">b</span>| = 0), fewer Venn regions are
+  nonempty and the Presburger formula shrinks. Kuncak–Rinard 2007 §4.2 make the same point
+  for their bound.</li>
+  <li><b>Lazy regions in CVC4/cvc5.</b> Bansal, Reynolds, Barrett and Tinelli (IJCAR 2016,
+  LMCS 2018) avoid building all Venn regions: regions are introduced incrementally, as the
+  search needs them, tracked in a graph; membership is handled without regions. cvc5's
+  <code>CardinalityExtension</code> keeps normal forms of set terms as sets of nonempty Venn regions.
+  This is a dynamic, search-driven counterpart of Zero and Merge, not a static bound.</li>
+  <li><b>N(d), the Sparse bound.</b> Mitrović, Piskac and Kunčak (arXiv 1903.08571, 2019) search
+  for maximal nonredundant integer cone generators: lower bounds 11, 13, 14, 16 for
+  <span class="m">N</span>(7) … <span class="m">N</span>(10).</li>
+  <li><b>Related logics.</b> Piskac–Kuncak, <em>Linear Arithmetic with Stars</em> (CAV 2008), and
+  Levatich, Bjørner, Piskac, Shoham, <em>Solving LIA* using approximations</em> (VMCAI 2020):
+  multisets and cardinalities via LIA*, solved by refining under- and over-approximations.
+  Yessenov, Piskac, Kuncak (VMCAI 2010): cardinalities with relations and images.</li>
+  <li><b>Intersection patterns and cuts.</b> Recognizing whether given numbers are the sizes of
+  sets and pairwise intersections is NP-complete (Chvátal 1980; equivalently, hypercube
+  embeddability of metrics, Deza; survey by Deza and Laurent). The correlation polytope
+  COR(<span class="m">K<sub>n</sub></span>) has extension complexity 2<sup>Ω(<span class="m">n</span>)</sup> (Fiorini, Massar, Pokutta,
+  Tiwary, de Wolf, STOC 2012). For a general graph <span class="m">G</span> it is 2<sup>O(tw(<span class="m">G</span>) + log <span class="m">n</span>)</sup>,
+  tight on minor-closed classes (Aboulker, Fiorini, Huynh, Macchia, Seif, arXiv 1806.00541).
+  This is the polyhedral side of rule Treewidth.</li>
+  <li><b>Not found:</b> Project. Laminar families have totally unimodular incidence matrices
+  (classical), but no source connecting this to eliminating Venn-region variables in
+  QFBAPA turned up.</li>
+</ul>
+
+<h2>10 · Glossary</h2>
+<table class="gloss">
+<thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>profile, region</td><td>a set of variables; the elements belonging exactly to those sets</td></tr>
+<tr><td>zero fact</td><td>a set term forced empty by a top-level positive atom</td></tr>
+<tr><td>Boolean skeleton Z(φ)</td><td>the conjunction of "this term is empty" over all zero facts, as a propositional formula</td></tr>
+<tr><td>allowed profile</td><td>a profile satisfying the skeleton; the only regions that can be nonempty</td></tr>
+<tr><td>counting term</td><td>a set term whose size the arithmetic part of φ mentions</td></tr>
+<tr><td>signature σ(P)</td><td>which counting terms contain profile <span class="m">P</span>, a vector in {0,1}<sup>d</sup></td></tr>
+<tr><td>Sig(φ)</td><td>the signatures of the allowed profiles</td></tr>
+<tr><td>integer cone</td><td>nonnegative integer combinations of a set of vectors</td></tr>
+<tr><td>totally unimodular</td><td>every square submatrix has determinant 0, 1 or −1</td></tr>
+<tr><td>laminar family</td><td>a family of sets any two of which are nested or disjoint</td></tr>
+<tr><td>tree decomposition, treewidth</td><td>bags of set variables on a forest, each variable's bags connected; width = largest bag − 1</td></tr>
+<tr><td>term graph</td><td>one vertex per set variable, an edge for each pairwise counting term</td></tr>
+<tr><td>correlation polytope COR(<span class="m">G</span>)</td><td>convex hull of the vectors (χ(<span class="m">X</span>), χ(edges inside <span class="m">X</span>)) for <span class="m">X</span> ⊆ <span class="m">V</span>; the projection of the region cone onto |<span class="m">x<sub>i</sub></span>| and |<span class="m">x<sub>i</sub></span> ∩ <span class="m">x<sub>j</sub></span>|</td></tr>
+<tr><td>sunflower, co-sunflower</td><td>sets with a common core and disjoint petals; sets of the form (<span class="m">W</span> \ {<span class="m">p<sub>i</sub></span>}) ∪ <span class="m">Q<sub>i</sub></span></td></tr>
+<tr><td>equidistant code, trivial</td><td>words at constant pairwise Hamming distance; trivial when in every coordinate at most one word differs from the rest</td></tr>
+<tr><td>exact (encoding)</td><td>its rational relaxation decides the formula: no integrality gap is left</td></tr>
+<tr><td>Zero, Merge, Split, Sparse, Project, Treewidth, Sunflower/Equidistant</td><td>the rules of Section 4 (Pure and Element are in the <a href="writeup.html#calculus">write-up</a>)</td></tr>
+</tbody>
+</table>
+
+</div>
+
+<footer>Notes accompanying the Lean formalization in <code>Sets/QFBAPA/</code>. The current status of every
+rule, with later ones (Pure, Element) and measurements, is in the <a href="writeup.html">write-up</a>; the
+measurement scripts are in <code>tools/</code>.</footer>
+</main>
+<script>
+(function () {
+  var r = document.documentElement;
+  try { var t = localStorage.getItem('theme'); if (t) r.dataset.theme = t; } catch (e) {}
+  document.getElementById('theme').addEventListener('click', function () {
+    var dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    r.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('theme', r.dataset.theme); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QFBAPA in Lean</title>
+<meta name="description" content="A machine-checked formalization of Suter–Steiger–Kuncak (VMCAI 2011) and Kuncak–Rinard (CADE 2007), and a new region calculus for QFBAPA conjunctions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 900px; }
+  .doc { font: 17px/1.65 "Source Serif 4", Georgia, serif; }
+  .doc h2 { margin-top: 52px; }
+  .doc p, .doc li { margin: 0 0 10px; }
+  .doc code { font: 14px "JetBrains Mono", monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .tablewrap { overflow-x: auto; margin: 12px 0 18px; }
+  table.t { border-collapse: collapse; width: 100%; font: 14px/1.45 Inter, sans-serif; }
+  table.t th, table.t td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.t th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  table.t td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.t code { font-size: 12.5px; }
+  .lead { font-size: 19px; }
+  .back { font: 14px Inter, sans-serif; }
+  .toc { font: 14px/1.9 Inter, sans-serif; columns: 2; column-gap: 32px; margin: 18px 0 0; padding-left: 18px; }
+  .sources li { font-size: 15.5px; }
+  @media (max-width: 640px) { .toc { columns: 1; } }
+</style>
+</head>
+<body>
+<button class="theme-toggle" id="theme" aria-label="Toggle dark mode">◐</button>
+<main>
+<header class="hero">
+  <p class="back"><a href="index.html">The paper, side by side with Lean</a> · <a href="calculus.html">Calculus concepts</a></p>
+  <h1>QFBAPA in Lean: a formalization and a region calculus</h1>
+  <p class="lead">The quantifier-free results of Suter–Steiger–Kuncak (VMCAI 2011, §3) and
+  Kuncak–Rinard (CADE 2007) are machine-checked in Lean 4 / Mathlib: about 9,000 lines, no
+  <code>sorry</code>, only the standard axioms. On top of them sits a new <em>region
+  calculus</em>: rules that shrink the Venn-region encoding of a conjunction, nearly all
+  proved correct, and a theory of when the rational relaxation decides the formula.</p>
+  <p class="back">Philippe Suter · 30 November 2026</p>
+  <ol class="toc">
+    <li><a href="#formalized">What is formalized</a></li>
+    <li><a href="#issues">Issues found in the 2011 paper</a></li>
+    <li><a href="#calculus">New: a region calculus</a></li>
+    <li><a href="#exactness">New: exactness of the relaxation</a></li>
+    <li><a href="#hardcore">New: the hard core, (E)</a></li>
+    <li><a href="#measurements">Measurements and solvers</a></li>
+    <li><a href="#open">Open problems, testbed</a></li>
+    <li><a href="#repo">Using the repository</a></li>
+    <li><a href="#sources">Sources</a></li>
+  </ol>
+</header>
+
+<div class="doc">
+
+<h2 id="formalized">1 · What is formalized</h2>
+
+<p>Everything in §3 of the 2011 paper and the quantifier-free part of Kuncak–Rinard 2007 is
+proved, including the parts the papers state without proof. Not formalized: §4 (theory
+combination) and §5 (evaluation) of the 2011 paper; from KR07, Lemma 4/Corollary 2, Lemma 6,
+the (1+ε) d log d asymptotics and the §4.2 refinement. No errors were found in KR07's
+quantifier-free results.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Result</th><th>Lean file</th><th>Main theorems</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>SSK11 Fig. 1: syntax, semantics</td><td><code>Syntax</code>, <code>Semantics</code></td><td><code>Formula.eval</code></td><td>finite universe U ⊆ E</td></tr>
+<tr><td>SSK11 Theorem 1 (permutations)</td><td><code>Permutation</code></td><td><code>theorem1</code></td><td></td></tr>
+<tr><td>SSK11 §3.1 reduction to LIA</td><td><code>NaiveReduction</code></td><td><code>reduction_correct</code>, <code>needs_infinite</code></td><td>soundness needs an infinite domain</td></tr>
+<tr><td>SSK11 Definition 2, gluing</td><td><code>Decomposition</code></td><td><code>exists_perm_of_vennEquiv</code></td><td>key lemma for §3.2–3.3</td></tr>
+<tr><td>SSK11 Theorems 2, 3; Remark; Lemma 2</td><td><code>Decomposition</code></td><td><code>theorem2</code>, <code>theorem3</code>, <code>remark</code>, <code>lemma2</code></td><td>Theorem 3 repaired (§2)</td></tr>
+<tr><td>SSK11 §3.2 decision procedure</td><td><code>Decomposition</code></td><td><code>toLIADecomp_correct</code></td><td></td></tr>
+<tr><td>SSK11 §3.3 hypertree reduction</td><td><code>Hypertree</code>, <code>Forest</code></td><td><code>toLIAHypertree_correct</code>, <code>amalgamate</code></td><td>no proof in the paper; repaired</td></tr>
+<tr><td>KR07 Definitions 1–2, Lemma 1, Corollary 1, Theorem 1, Lemmas 2–3</td><td><code>Sparse/Cone</code></td><td><code>lemma1</code>, <code>corollary1</code>, <code>unique01_iff_nicg</code></td><td>nonredundant integer cone generators</td></tr>
+<tr><td>KR07 Theorem 2, N ≤ 4d²</td><td><code>Sparse/Cone</code></td><td><code>theorem2</code>, <code>pow_le_pow_bound</code></td><td>2<sup>N</sup> ≤ (N+1)<sup>d</sup></td></tr>
+<tr><td>KR07 inequality (9), Lemma 5, X₅</td><td><code>Sparse/Cone</code></td><td><code>theorem2_bounded</code>, <code>lemma5</code>, <code>X5_nicg</code></td><td>lower bound N(4) ≥ 5</td></tr>
+<tr><td>KR07 sparse models</td><td><code>Sparse/Model</code></td><td><code>sparse_model_poly</code></td><td>at most 4d² nonempty regions</td></tr>
+<tr><td>KR07 formula (3), the NP encoding</td><td><code>Sparse/Encoding</code></td><td><code>sparseLIA_correct</code></td><td>LIA with Booleans and ite</td></tr>
+</tbody></table></div>
+
+<p>All files are under <code>Sets/QFBAPA/</code>. The hypertree proof views the incidence
+graph as a forest (Berge acyclicity) and glues models leaf by leaf (<code>Forest.lean</code>);
+the same amalgamation lemma later carries rule Treewidth.</p>
+
+<h2 id="issues">2 · Issues found in the 2011 paper</h2>
+
+<p>Two statements are false as written and the §3.3 reduction is unsound. Each has a
+machine-checked counterexample and a repaired, proved version. All but the first item are
+also in the proceedings version.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Item</th><th>What goes wrong</th><th>Lean witness</th></tr></thead>
+<tbody>
+<tr><td>Theorem 2 writes K<sub>V</sub> for K<sub>S</sub></td><td>typo (tech report only; fixed in the proceedings)</td><td><code>theorem2</code>, stated with K<sub>S</sub></td></tr>
+<tr><td>Theorem 3 omits the shared integer variables</td><td>false as stated: the conjuncts' models may disagree on a shared integer variable</td><td><code>theorem3_as_stated_false</code>; <code>theorem3</code> adds the agreement</td></tr>
+<tr><td>§3.1 needs a large domain</td><td>with too few elements the reduction is satisfiable but the formula is not</td><td><code>needs_infinite</code>; soundness assumes an infinite E</td></tr>
+<tr><td>Lemma 1</td><td>false as stated. Counterexample: φ₁ = (A = B ∩ C ∧ |A| = 1 ∧ |B| = 2 ∧ |C| = 2), φ₂ = (D = B ∩ C)</td><td><code>lemma1_as_stated_false</code></td></tr>
+<tr><td>§3.3 hypertree reduction</td><td>unsound: components that share no variable never agree on |U|. Example: |U| = 1 and |U| = 2</td><td><code>hypertree_paper_false</code>; <code>toLIAHypertree</code> adds universe equations</td></tr>
+<tr><td>(H1) quantifies over all V<sub>i</sub>, V<sub>j</sub></td><td>must be read for i ≠ j, or every node needs a hyperedge containing all its variables</td><td><code>IsHypertreeDecomp.shared</code></td></tr>
+<tr><td>“V<sub>i</sub> ∈ l(E)” in the reduction</td><td>should be V<sub>i</sub> ∈ E</td><td><code>edgeLinkLin</code></td></tr>
+</tbody></table></div>
+
+<p>The Remark (pairwise conditions do not suffice) is confirmed (<code>remark</code>). Open: §4
+of the proceedings relies on Lemmas 1–2 when communicating equalities between theories;
+whether the Lemma 1 counterexample affects that argument has not been analyzed.</p>
+
+<h2 id="calculus">3 · New: a region calculus</h2>
+
+<p>The goal: derive a small encoding of a conjunction through steps one can read, instead of
+KR07's 4d² anonymous regions with guessed membership bits. Nine of the ten rules below are
+proved correct in Lean (<code>Sets/QFBAPA/Calculus/</code>).</p>
+
+<p><em>Vocabulary.</em> A <em>profile</em> is a set of set variables; its <em>region</em>
+holds the elements in exactly those sets. A <em>zero fact</em> is a set term forced empty
+(S ⊆ T gives S \ T). <em>Counting terms</em> are the set terms whose sizes the arithmetic
+reads. A region's <em>signature</em> records which counting terms contain it.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Rule</th><th>What it does</th><th>Lean</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>Zero</td><td>regions inside a zero fact are empty and get no variable</td><td><code>zero_merge_correct</code></td><td>proved</td></tr>
+<tr><td>Merge</td><td>allowed regions with equal signatures share one variable</td><td><code>zero_merge_correct</code>, <code>mergeEnv_congr</code></td><td>proved; optimal among partition encodings (paper proof)</td></tr>
+<tr><td>Split</td><td>components sharing no set variable are encoded separately, padded with the empty profile</td><td><code>theorem3</code>, <code>toLIATree_correct</code></td><td>proved for the region encoding</td></tr>
+<tr><td>Treewidth</td><td>regions per bag of a tree decomposition, glued along the tree</td><td><code>toLIATree_correct</code>, <code>card_regionVars_le</code></td><td>proved; m·2<sup>w+1</sup> variables; strictly generalizes §3.3 (5-cycle example)</td></tr>
+<tr><td>Pure</td><td>a set variable absent from the arithmetic and of one polarity in the zero facts is fixed to U or ∅</td><td><code>pure_univ</code>, <code>pure_empty</code></td><td>proved</td></tr>
+<tr><td>Element</td><td>for |x| = 1, the regions inside x are fixed by one choice of profile</td><td><code>element_rule</code></td><td>proved</td></tr>
+<tr><td>Project</td><td>laminar counting terms: no region variables, one inequality per term</td><td><code>laminar_project</code>, <code>project_laminar</code></td><td>proved; beyond laminar see §4</td></tr>
+<tr><td>Sunflower / Equidistant</td><td>from |x<sub>i</sub>| = k and |x<sub>i</sub> ∩ x<sub>j</sub>| = λ for enough sets, derive the zero facts x<sub>i</sub> ∩ x<sub>j</sub> ⊆ x<sub>m</sub></td><td><code>sunflower_rule</code>, <code>equidistant_rule</code></td><td>proved except the sharp boundary line</td></tr>
+<tr><td>Sparse</td><td>KR07: at most 4d² nonempty regions, guessed</td><td><code>sparseLIA_correct</code></td><td>proved; the only guessing rule</td></tr>
+<tr><td>Symmetry</td><td>orbits of a symmetry group of the formula (Kramer–Mesner)</td><td>—</td><td>heuristic; tools only</td></tr>
+</tbody></table></div>
+
+<p>Bounds proved along the way:</p>
+<ul>
+  <li><strong>Signature counts</strong> (<code>Signatures.lean</code>): |Sig| ≤ 2<sup>d</sup>; the
+  Sauer–Shelah bound in the VC dimension; at most d + 1 for laminar terms.</li>
+  <li><strong>Support structure</strong> (<code>Support.lean</code>): some model has nonempty
+  regions with distinct signatures and distinct subset sums (KR07's Corollary 1 lifted to
+  models). The rational relaxation always has a solution on at most d regions with linearly
+  independent signatures (a conic Carathéodory theorem, proved directly).</li>
+</ul>
+
+<p>Rule Sunflower is the first rule whose zero facts come from the arithmetic rather than
+from set atoms, through a combinatorial theorem the LP cannot see. Its core is <strong>Deza's
+equidistant-code theorem</strong>, now in Lean (<code>deza_code</code>): at least q² + q + 2
+sets of size 2q pairwise meeting in q form a sunflower. The proof follows Kupavskii's survey;
+its probabilistic lemma becomes an integer identity.</p>
+
+<h2 id="exactness">4 · New: exactness of the rational relaxation</h2>
+
+<p>After the rules, an encoding is <em>exact</em> when its relaxation decides the formula, so
+no integrality is left on the regions. Four criteria are proved, and three of them can be
+checked by <code>decide</code> on concrete formulas.</p>
+
+<p>The relaxation (<code>RelaxSat</code>) makes region sizes rational and keeps the integer
+variables and the counting-term values integral. Relaxing everything would wrongly accept
+2|A| = 1. Every model gives a relaxed solution (<code>relax_sound</code>).</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Criterion</th><th>Covers</th><th>Lean</th><th>Checked by decide</th></tr></thead>
+<tbody>
+<tr><td>Laminar term family</td><td>nested or disjoint counting terms</td><td><code>relax_exact_of_laminar</code></td><td>laminarity</td></tr>
+<tr><td>Totally unimodular signature matrix</td><td>e.g. the chain example</td><td><code>tu_integral</code>, <code>relax_exact_of_tu</code></td><td>via Ghouila-Houri</td></tr>
+<tr><td>Ghouila-Houri (column signings)</td><td>implies TU</td><td><code>isTotallyUnimodular_of_ghouilaHouri</code>, <code>relax_exact_of_ghouilaHouri</code></td><td>yes (2<sup>n</sup>·2<sup>n</sup> signings)</td></tr>
+<tr><td>Unimodular basis: a row selection with determinant ±1</td><td>sunflowers</td><td><code>integralCone_of_unimodular_basis</code></td><td>one determinant</td></tr>
+</tbody></table></div>
+
+<p>All four instantiate one theorem, <code>relax_exact_of_integralCone</code>: exactness
+follows when every integral point of the signatures' rational cone is an integer combination
+of them. The TU proof is the classical one: Carathéodory, then a nonsingular square block,
+then Cramer's rule with determinant ±1. The Ghouila-Houri proof uses a parity argument in
+place of counting nonzeros.</p>
+
+<p><strong>The gap example.</strong> Take four sets of size 2, pairwise meeting in one
+element, with |U| = 4.</p>
+<ul>
+  <li>Without rules, the relaxation is satisfiable, with ½ on eight regions
+  (<code>gap_relaxSat</code>), but there is no model (<code>gap_unsat</code>).</li>
+  <li>After rule Sunflower's zero facts the relaxation is infeasible
+  (<code>gap_relax_after_sunflower</code>) and exact (<code>gap_exact</code>). A determinant ±1
+  certificate is checked by <code>decide</code> in about 50 s.</li>
+  <li>Sunflower signature matrices are <em>not</em> totally unimodular (they have a minor −3), so
+  the unimodular-basis criterion is the one that applies here.</li>
+  <li>More generally, above the threshold of rule Sunflower, the formula
+  |U| = u ∧ ⋀|x<sub>i</sub>| = k ∧ ⋀|x<sub>i</sub> ∩ x<sub>j</sub>| = λ is decided by
+  λ + n(k − λ) ≤ u (<code>sunflower_exact</code>).</li>
+</ul>
+
+<p><strong>Limits.</strong> Deterministic polynomial rules that always reach an exact encoding
+would put QFBAPA in P. Short derivations of an infeasible relaxation for every unsatisfiable
+formula would give NP = coNP. A polynomial reduction to integer programming is not obstructed:
+Sparse is one. So the realistic aim is syntactic classes where the rules provably reach
+exactness, plus a clearly delimited residue that needs guessing.</p>
+
+<h2 id="hardcore">5 · New: the hard core, Kuncak–Rinard's (E)</h2>
+
+<p>(E) = |U| = 100 ∧ ⋀|x<sub>i</sub> ∪ x<sub>j</sub>| = 30 ∧ ⋀|x<sub>i</sub>| = 20 asks for an
+<em>intersection pattern</em>: sets with prescribed sizes and pairwise intersections. This is
+where every deterministic rule must fail, and the reasons are now fairly precise. Except where
+a Lean name is given, this section is paper-level or experimental.</p>
+
+<ul>
+  <li><strong>Geometry.</strong> Projecting the region cone onto the terms |x<sub>i</sub>|,
+  |x<sub>i</sub> ∩ x<sub>j</sub>| gives the cone over the correlation polytope COR(G), where G is
+  the graph of pairwise terms. For G = K<sub>n</sub> its extension complexity is 2<sup>Ω(n)</sup>
+  (Fiorini et al. 2012). So <em>every</em> encoding exact over ℚ is exponential on (E); Sparse
+  escapes only by using integrality.</li>
+  <li><strong>Treewidth is the parameter.</strong> xc(COR(G)) = 2<sup>O(tw(G) + log n)</sup>,
+  tight on minor-closed classes (Aboulker et al. 2018). Rule Treewidth
+  (<code>toLIATree_correct</code>) is the matching integral upper bound.</li>
+  <li><strong>Hardness.</strong> Recognizing intersection patterns is NP-complete (Chvátal 1980,
+  via secondary sources). A region choice that ignores the constants must contain all
+  2<sup>n</sup> regions (elementary argument). One that depends on the constants is not
+  excluded by anything known, and proving it impossible would prove P ≠ NP.</li>
+  <li><strong>Design theory inside QFBAPA.</strong> |U| = 111 ∧ ⋀|x<sub>i</sub>| = 11 ∧
+  ⋀|x<sub>i</sub> ∩ x<sub>j</sub>| = 1 over 111 sets is satisfiable iff a projective plane of
+  order 10 exists (it does not: Lam et al. 1989). The order-12 version is open: a
+  polynomial-size conjunction of unknown status.</li>
+  <li><strong>A closed-form model of (E)</strong>, found by prescribing the cyclic symmetry
+  x<sub>i</sub> ↦ x<sub>i+1</sub> (188 orbit variables, 7 rows, 0.2 s): one element in each
+  pairwise intersection only (55), one element in all sets but one (11), 34 elements in
+  none.</li>
+</ul>
+
+<p><strong>The symmetric family |x<sub>i</sub>| = a, |x<sub>i</sub> ∩ x<sub>j</sub>| = λ.</strong>
+The integer optimum departs from the rational one exactly where the sets are forced to form a
+sunflower. The threshold is max(λ + 2, δ² + δ + 1) with δ = a − λ (Deza–Frankl's Theorem
+1.1′, proved by Vanstone 1974). An ILP check for n ≤ 8 and all a ≤ n + 2 finds no violation and
+no slack. The λ + 2 term is the co-sunflower case.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Threshold result</th><th>Status in Lean</th></tr></thead>
+<tbody>
+<tr><td>λ = 1: more than k² − k + 1 sets (Deza 1974)</td><td>proved (<code>sunflowerBound_one</code>)</td></tr>
+<tr><td>our own bound, sharp at λ = 1 and λ = k − 1</td><td>proved (<code>sunflower_of_card</code>)</td></tr>
+<tr><td>λ ≤ δ, at least δ² + δ + 2 sets (sharp)</td><td>proved (<code>equidistant_sunflower</code>, via <code>deza_code</code> plus padding with fresh points)</td></tr>
+<tr><td>λ &gt; δ, at least δ² + δ + 3 sets and more than λ + 2</td><td>proved (<code>equidistant_sunflower_gt</code>)</td></tr>
+<tr><td>λ &gt; δ at exactly δ² + δ + 2 sets</td><td>open in Lean: 26 of 1,276 forced rows up to n = 30</td></tr>
+</tbody></table></div>
+
+<p>Two literature notes. Deza–Frankl state the sharp set version but say only “a slight
+modification of the argument in [Deza 1973]”. The 1973 paper proves the code version, and
+Vanstone's 1974 proof could not be obtained. Van Lint's 1973 classification of extremal codes
+has a gap at k = 2: his light/heavy column split needs min(t, m − t) ≤ k + 1, but the bound is
+4 there. Deza's own (8, 4, 7) Hadamard code has every column of weight 4.</p>
+
+<h2 id="measurements">6 · Measurements and solver experiments</h2>
+
+<p>On the 15 cade07 benchmarks of the 2011 evaluation, the rules leave at most 7 integer
+variables (plus a few finite element choices), against up to 131,072 regions naively and up to
+1,120 created in the 2011 run. The numbers come from the Python scripts in <code>tools/</code>;
+they are not certified in Lean.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Benchmark</th><th>Set vars N</th><th>2<sup>N</sup></th><th>2011 run (Venn regions)</th><th>Zero + Merge</th><th>Pure + Split + Element</th></tr></thead>
+<tbody>
+<tr><td>vc2</td><td class="n">2</td><td class="n">4</td><td class="n">4</td><td class="n">3</td><td class="n">2</td></tr>
+<tr><td>vc3a</td><td class="n">5</td><td class="n">32</td><td class="n">16</td><td class="n">16</td><td class="n">2</td></tr>
+<tr><td>vc4</td><td class="n">5</td><td class="n">32</td><td class="n">80</td><td class="n">5</td><td class="n">2</td></tr>
+<tr><td>vc5</td><td class="n">7</td><td class="n">128</td><td class="n">168</td><td class="n">5</td><td class="n">2</td></tr>
+<tr><td>vc5b</td><td class="n">7</td><td class="n">128</td><td class="n">168</td><td class="n">6</td><td class="n">2</td></tr>
+<tr><td>vc6</td><td class="n">6</td><td class="n">64</td><td class="n">32</td><td class="n">15</td><td class="n">7</td></tr>
+<tr><td>vc6a</td><td class="n">17</td><td class="n">131,072</td><td class="n">596</td><td class="n">26</td><td class="n">6</td></tr>
+<tr><td>vc6c</td><td class="n">17</td><td class="n">131,072</td><td class="n">596</td><td class="n">32</td><td class="n">6</td></tr>
+</tbody></table></div>
+
+<p>All base signature matrices left after Pure, Split and Element are totally unimodular (every
+minor checked exactly), so rule Project applies and no region variables remain.</p>
+
+<p>On (E)-shaped formulas, four ways of solving were compared. The full ILP over all regions
+uses HiGHS. The symmetry heuristic prescribes the cyclic shift. cvc5 1.4.2 runs with default
+options. z3 5.4.1 uses the ~2012 encoding, with card uninterpreted plus instantiated
+axioms.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Instance</th><th>Full ILP</th><th>Cyclic symmetry</th><th>cvc5</th><th>z3 (card + axioms)</th></tr></thead>
+<tbody>
+<tr><td>(E), 11 sets</td><td>model with 42 regions, 4 s</td><td>model with 67 regions, 0.2 s</td><td>timeout (120 s)</td><td>unknown (60 s)</td></tr>
+<tr><td>Fano plane, 7 sets</td><td>7 regions, under 1 s</td><td>7 regions</td><td>sat, 39 s</td><td>unknown (60 s)</td></tr>
+<tr><td>PG(2,3), 13 sets</td><td>13 regions, 10 s</td><td>13 regions, 0.1 s</td><td>timeout (120 s)</td><td>unknown (60 s)</td></tr>
+<tr><td>gap example (unsat)</td><td>no model, under 1 s</td><td>no symmetric model</td><td>unsat, 0.4 s</td><td><strong>sat (wrong)</strong>, 1.9 s</td></tr>
+</tbody></table></div>
+
+<ul>
+  <li><strong>Sparse's bound is vacuous on (E):</strong> 4d² = 17,956 exceeds the
+  2<sup>11</sup> = 2,048 regions; it beats the naive encoding only from about 30 sets.</li>
+  <li><strong>The LP vertex picks the wrong regions:</strong> (E)'s root LP uses 67 = d regions,
+  but the ILP restricted to the regions column generation introduced is infeasible on (E) and
+  PG(2,3). An LP-guided branch-and-price dive (Farkas certificates prune well) gave up on (E)
+  after 300 nodes.</li>
+  <li><strong>Axioms on pairs cannot see three-set contradictions:</strong> z3's “sat” on the gap
+  example, and on 3 disjoint singletons in |U| = 2, is expected for that reason.</li>
+  <li><strong>A possible regression:</strong> cvc5 also times out (60 s) on cade07 vc6b and vc6c,
+  which Bansal et al. report CVC4 solving in under 0.1 s. Options were not investigated.</li>
+</ul>
+
+<h2 id="open">7 · Open problems, and the repository as a testbed</h2>
+
+<p>The development is built to take new rules cheaply. A rule is one equisatisfiability
+theorem stated against the same few interfaces, and checkable criteria are discharged by
+<code>decide</code>.</p>
+
+<p>Useful interfaces for a new rule or criterion:</p>
+<ul>
+  <li><code>zero_merge_correct</code> and <code>cardLin_mergeEnv</code>: the merged region
+  encoding over the signatures of allowed regions.</li>
+  <li><code>Formula.evalCard</code> with <code>Formula.toLin_eval_iff_evalCard</code>: a formula
+  read from given cardinalities, for encodings without region variables.</li>
+  <li><code>RelaxSat</code>, <code>relax_sound</code> and <code>relax_exact_of_integralCone</code>:
+  to show a class is exact, prove <code>IntegralCone</code> of its signature matrix.</li>
+  <li><code>amalgamate_of_leaves</code>: gluing models along any forest-like structure (§3.3,
+  Treewidth).</li>
+</ul>
+
+<p>Open problems, roughly by size:</p>
+<ol>
+  <li><strong>Certify the benchmarks.</strong> <code>Benchmarks.lean</code> already has the 15
+  cade07 formulas in Lean. Computing their zero facts and running Pure, Element and a
+  <code>decide</code>-checked Ghouila-Houri or laminarity test would turn the Python
+  measurements into certified small encodings.</li>
+  <li><strong>One pipeline theorem.</strong> Each rule is its own theorem today; chain them
+  (several elements, Element over allowed profiles, Split with Merge).</li>
+  <li><strong>The sharp sunflower boundary</strong> (λ &gt; δ at δ² + δ + 2 sets). It needs
+  Vanstone 1974 or a new proof; for δ = 2 a normalized code has at most 254 columns, so a
+  finite check would do.</li>
+  <li><strong>Rule Symmetry.</strong> Prove the rational completeness (averaging over the group)
+  in Lean, and characterize when a symmetric integer model exists.</li>
+  <li><strong>Constant-dependent region selection</strong> for (E)-shaped formulas: a
+  polynomial, syntactic choice of regions followed by a plain ILP. Nothing known rules it
+  out.</li>
+  <li><strong>Terms over three or more sets.</strong> The hypergraph analogue of the treewidth /
+  correlation-polytope picture.</li>
+  <li><strong>Theory combination</strong> (§4 of the 2011 paper): does the Lemma 1
+  counterexample affect the completeness argument?</li>
+  <li><strong>Smaller items:</strong> a finite-domain version of §3.1 (Σ regions ≤ |E|); the cvc5
+  timeouts on vc6b and vc6c.</li>
+</ol>
+
+<h2 id="repo">8 · Using the repository</h2>
+
+<p><code>lake build</code> checks everything (Lean 4.36.0, Mathlib v4.36.0); <code>#print
+axioms</code> on any main theorem lists only <code>propext</code>, <code>Classical.choice</code>
+and <code>Quot.sound</code>.</p>
+
+<div class="tablewrap"><table class="t">
+<thead><tr><th>Path</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>Sets/QFBAPA/</code></td><td>the 2011 paper: syntax, semantics, §3.1–3.3 (<code>Benchmarks.lean</code>, the cade07 formulas, is not imported: slow)</td></tr>
+<tr><td><code>Sets/QFBAPA/Sparse/</code></td><td>Kuncak–Rinard 2007</td></tr>
+<tr><td><code>Sets/QFBAPA/Calculus/</code></td><td>the region calculus: rules, bounds, exactness, Deza's theorem</td></tr>
+<tr><td><code>Sets/TwoSat/</code></td><td>a 2-SAT warm-up (Even–Itai–Shamir, with a cost bound)</td></tr>
+<tr><td><code>presentation/</code></td><td>this site: the paper side by side with Lean (<code>python3 presentation/build.py</code> regenerates it), the calculus concepts, this write-up</td></tr>
+<tr><td><code>presentation/notes/region-calculus-log.md</code></td><td>the working notes behind the calculus: each idea, failure, correction and refinement, in order (in the repository only)</td></tr>
+<tr><td><code>tools/</code></td><td>Python scripts: benchmark conversion, rule measurements, ILP (HiGHS), guided Sparse, cvc5 and z3 runs; the README lists them</td></tr>
+<tr><td><code>reference/</code></td><td>the papers used, and the VMCAI 2011 and LMCS 2018 benchmark files</td></tr>
+</tbody></table></div>
+
+<p>The tools need a virtual environment: <code>python3 -m venv tools/.venv &amp;&amp;
+tools/.venv/bin/pip install numpy scipy z3-solver cvc5 sympy</code>.</p>
+
+<h2 id="sources">9 · Sources</h2>
+<ul class="sources">
+  <li>P. Suter, R. Steiger, V. Kuncak. <a href="https://lara.epfl.ch/~kuncak/papers/SuterETAL11SetswithCardinalityConstraintsin.pdf">Sets with cardinality constraints in satisfiability modulo theories</a>. VMCAI 2011.</li>
+  <li>V. Kuncak, M. Rinard. <a href="https://infoscience.epfl.ch/record/110254">Towards efficient satisfiability checking for Boolean algebra with Presburger arithmetic</a>. CADE 2007.</li>
+  <li>K. Bansal, C. Barrett, A. Reynolds, C. Tinelli. <a href="https://arxiv.org/abs/1702.06259">Reasoning with finite sets and cardinality constraints in SMT</a>. LMCS 14(4), 2018.</li>
+  <li>F. Eisenbrand, G. Shmonin. <a href="https://infoscience.epfl.ch/record/121640">Carathéodory bounds for integer cones</a>. Oper. Res. Letters 34(5), 2006.</li>
+  <li>S. Fiorini, S. Massar, S. Pokutta, H. R. Tiwary, R. de Wolf. STOC 2012, <a href="https://arxiv.org/abs/1111.0837">arXiv 1111.0837</a> (exponential extension complexity of the correlation polytope).</li>
+  <li>P. Aboulker, S. Fiorini, T. Huynh, M. Macchia, J. Seif. <a href="https://arxiv.org/abs/1806.00541">Extension complexity of the correlation polytope</a>. 2018.</li>
+  <li>M. Laurent. <a href="https://www.di.ens.fr/reports/1993/liens-93-16.A4.pdf">LIENS report 93-16</a> (1993), for Chvátal's NP-completeness of intersection patterns.</li>
+  <li>M. Deza. Une propriété extrémale des plans projectifs finis dans une classe de codes équidistants. <a href="https://doi.org/10.1016/0012-365X(73)90065-4">Discrete Math. 6, 1973</a>.</li>
+  <li>J. H. van Lint. A theorem on equidistant codes. <a href="https://doi.org/10.1016/0012-365X(73)90066-6">Discrete Math. 6, 1973</a>.</li>
+  <li>M. Deza, P. Frankl. Every large set of equidistant (0, +1, −1)-vectors forms a sunflower. <a href="https://doi.org/10.1007/BF02579328">Combinatorica 1, 1981</a>.</li>
+  <li>M. Deza, R. C. Mullin, S. A. Vanstone. Recent results on (r, λ)-designs and related configurations. Rev. Téc. Ing. Univ. Zulia 4, 1981 (cites S. A. Vanstone, A bound for v₀(r, λ), Congressus Numerantium X, 1974).</li>
+  <li>A. Kupavskii. <a href="https://arxiv.org/abs/2508.20132">Delta-system method: a survey</a>. 2025 (proof of Deza's theorem followed in Lean).</li>
+  <li>X. Hu, Y. Huang, H. Yu. <a href="https://arxiv.org/abs/2504.07036">Hegedüs' conjecture and tighter upper bounds for equidistant codes in Hamming spaces</a>. 2025.</li>
+  <li>M. Mitrović, R. Piskac, V. Kunčak. Lower bounds on N(d) for nonredundant integer cone generators, <a href="https://arxiv.org/abs/1903.08571">arXiv 1903.08571</a>, 2019.</li>
+</ul>
+
+</div>
+
+<footer>Generated from the Lean development in <code>Sets/QFBAPA/</code> and its working notes; the
+statements and names above match the sources as of 30 November 2026.</footer>
+</main>
+<script>
+(function () {
+  var r = document.documentElement;
+  try { var t = localStorage.getItem('theme'); if (t) r.dataset.theme = t; } catch (e) {}
+  document.getElementById('theme').addEventListener('click', function () {
+    var dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    r.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('theme', r.dataset.theme); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>

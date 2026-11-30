@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sets in Lean</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<button class="theme-toggle" id="theme" aria-label="Toggle dark mode">◐</button>
+<main>
+<header class="hero">
+  <h1>Sets with cardinality constraints, in Lean</h1>
+  <p>A reading of Suter, Steiger and Kuncak, <em>Sets with Cardinality Constraints in Satisfiability
+  Modulo Theories</em> (VMCAI 2011), and of Kuncak and Rinard's <em>Towards Efficient
+  Satisfiability Checking for Boolean Algebra with Presburger Arithmetic</em> (CADE 2007), next
+  to their formalization in Lean 4 and Mathlib.</p>
+  <p>On the left, the paper; in the middle, an explanation and live figures; on the right, the
+  Lean definitions and theorem statements. You need to know that Lean exists, not Mathlib:
+  each Lean notion is introduced where it first appears. Only statements are shown, because
+  they are what one has to trust; every one of them is proved in the repository, with no
+  <code>sorry</code>.</p>
+  <ul class="toc">
+    <li><a href="#problem">1 · The problem</a></li>
+    <li><a href="#syntax">2 · Syntax and semantics</a></li>
+    <li><a href="#s31">3 · The simple decision procedure</a></li>
+    <li><a href="#perm">4 · Permutations</a></li>
+    <li><a href="#s32">5 · Decomposition</a></li>
+    <li><a href="#s33">6 · Hypertrees</a></li>
+    <li><a href="#np">7 · QFBAPA is in NP</a></li>
+    <li><a href="#found">8 · What the proof checker found</a></li>
+  </ul>
+  <p>Beyond the two papers: a <a href="writeup.html">summary of everything formalized and
+  found</a>, and the concepts of a new <a href="calculus.html">region calculus</a>.</p>
+</header>
+
+<div class="legend"><div>The paper</div><div>Explanation</div><div>Lean</div></div>
+
+<!-- ======================================================================= 1 -->
+<section id="problem">
+  <h2>1 · The problem</h2>
+  <p class="lede">Programs manipulate collections, and specifications talk about their contents
+  and sizes. QFBAPA, the quantifier-free Boolean algebra with Presburger arithmetic, is the
+  logic of finite sets, their unions and intersections, and linear arithmetic over their
+  cardinalities.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-2-example.png" alt="Section 2, Example: the Scala functions content and length on lists, the property |content(list)| ≤ length(list), and the verification condition obtained by unfolding the recursive definitions once."><figcaption>VMCAI 2011, §2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The paper's opening example: the number of distinct elements of a list is at most its
+      length. Unfolding the recursive definitions once gives a verification condition that
+      mixes algebraic data types, function symbols, sets and cardinalities. The paper's
+      contribution is a decision procedure for the set-and-cardinality part that plugs into
+      an SMT solver (Z3), next to the solvers for the other theories.</p>
+      <p><b>History.</b> Feferman and Vaught (1959) proved Boolean algebra with Presburger
+      arithmetic decidable. Kuncak, Nguyen and Rinard gave algorithms and the complexity of the
+      full logic (2005–06). Kuncak and Rinard (2007) showed that the quantifier-free fragment
+      is NP-complete (section 7 below). This paper (2011) makes it practical by decomposing
+      formulas, and later work built cardinality reasoning directly into SMT solvers such as
+      CVC4.</p>
+      <p><b>The formalization</b> covers §3 of the paper (the theory behind the decision
+      procedure) and the quantifier-free results of Kuncak–Rinard. It found five gaps
+      (section 8), all now repaired and machine-checked.</p>
+    </div>
+    <div>
+      <pre class="lean">/-- `A ∩ B = ∅ → |A ∪ B| = |A| + |B|`, with `A`, `B` the set variables 0 and 1.
+There is no implication in Fig. 1, so `p → q` is written `¬p ∨ q`. -/
+def example1 : Formula :=
+  let A := SetTerm.var 0
+  let B := SetTerm.var 1
+  .or (.not (.atom (.setEq (.intersection A B) .empty)))
+      (.atom (.intEq (.card (.union A B)) (.plus (.card A) (.card B))))
+
+/-- `example1` is valid: it holds in every interpretation. -/
+theorem example1_valid (I : Interp E) : example1.eval I</pre>
+      <p class="small">A first taste: a formula of the logic, as a Lean value, and the theorem
+      that it holds in every interpretation <code>I</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================= 2 -->
+<section id="syntax">
+  <h2>2 · Syntax and semantics</h2>
+  <p class="lede">Before proving anything about formulas, Lean needs formulas: a data type
+  for the syntax and a function that gives each formula its meaning.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-fig1.png" alt="Fig. 1: the grammar of QFBAPA. φ ::= A | φ1 ∧ φ2 | φ1 ∨ φ2 | ¬φ; A ::= S1 = S2 | S1 ⊆ S2 | T1 = T2 | T1 ≤ T2; S ::= s | ∅ | U | S1 ∪ S2 | S1 ∩ S2 | S1 \ S2 | Sᶜ; T ::= i | K | T1 + T2 | K · T | |S|; K ::= … | −2 | −1 | 0 | 1 | 2 | …"><figcaption>VMCAI 2011, Fig. 1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>Each line of the grammar becomes an <em>inductive type</em>: one constructor per
+      alternative. The constructors <em>are</em> the grammar; a term like
+      <code>.union (.var 0) .empty</code> is a syntax tree, <i>s</i>₀ ∪ ∅.</p>
+      <p>Variables are numbered (<code>Nat</code>), and <code>K</code> is Lean's integers
+      <code>Int</code>. <code>K · T</code> only multiplies by a constant, so products of two
+      terms cannot even be written: the formulas stay linear.</p>
+    </div>
+    <div><pre class="lean">/-- Set terms (`S` in Fig. 1). -/
+inductive SetTerm where
+  | var : Nat → SetTerm      -- set variable identified by an index
+  | empty : SetTerm
+  | universal : SetTerm
+  | union : SetTerm → SetTerm → SetTerm
+  | intersection : SetTerm → SetTerm → SetTerm
+  | difference : SetTerm → SetTerm → SetTerm
+  | complement : SetTerm → SetTerm
+
+/-- Integer terms (`T` in Fig. 1). -/
+inductive IntTerm where
+  | var : Nat → IntTerm             -- integer variable identified by an index
+  | const : Int → IntTerm           -- K
+  | plus : IntTerm → IntTerm → IntTerm
+  | times : Int → IntTerm → IntTerm -- K · T: multiplication by a constant only
+  | card : SetTerm → IntTerm        -- |S|
+
+/-- Atomic formulas (`A` in Fig. 1). -/
+inductive Atom where
+  | setEq : SetTerm → SetTerm → Atom    -- S₁ = S₂
+  | subset : SetTerm → SetTerm → Atom   -- S₁ ⊆ S₂
+  | intEq : IntTerm → IntTerm → Atom    -- T₁ = T₂
+  | intLe : IntTerm → IntTerm → Atom    -- T₁ ≤ T₂
+
+/-- Formulas (`φ` in Fig. 1). -/
+inductive Formula where
+  | atom : Atom → Formula
+  | and : Formula → Formula → Formula
+  | or : Formula → Formula → Formula
+  | not : Formula → Formula</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-semantics.png" alt="Semantics. An interpretation M of a QFBAPA formula φ is a map from the set variables of φ to finite subsets of E and from the integer variables of φ to values in Z. It is a model of φ if U^M is a finite subset of E, each set variable S of φ has S^M ⊆ U^M, each integer variable has a value in Z, and φ evaluates to true in M."><figcaption>VMCAI 2011, §3</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>An interpretation is a <em>structure</em>, a record with named fields. One field is
+      not data but a <em>proof</em>: <code>sets_sub</code> says that every set variable lies
+      inside the universe <code>U</code>, so every value of type <code>Interp E</code> is a
+      well-formed interpretation.</p>
+      <p><code>Finset E</code> is Mathlib's type of finite subsets of <code>E</code>. Evaluation is
+      defined by recursion on the syntax; a formula evaluates to a <code>Prop</code>, a
+      logical statement, not a Boolean.</p>
+    </div>
+    <div><pre class="lean">/-- An interpretation: a finite universe, a value for every set variable (inside the
+universe) and for every integer variable. -/
+structure Interp (E : Type) where
+  U : Finset E                       -- the universe
+  sets : Nat → Finset E              -- set variables
+  ints : Nat → Int                   -- integer variables
+  sets_sub : ∀ s, sets s ⊆ U         -- every set variable lives inside U
+
+/-- The set denoted by a set term. -/
+def SetTerm.eval (I : Interp E) : SetTerm → Finset E
+  | .var s =&gt; I.sets s
+  | .empty =&gt; ∅
+  | .universal =&gt; I.U
+  | .union t1 t2 =&gt; (t1.eval I) ∪ (t2.eval I)
+  | .intersection t1 t2 =&gt; (t1.eval I) ∩ (t2.eval I)
+  | .difference t1 t2 =&gt; (t1.eval I) \ (t2.eval I)
+  | .complement t =&gt; I.U \ (t.eval I)
+
+/-- Truth of a formula. -/
+def Formula.eval (I : Interp E) : Formula → Prop
+  | .atom a =&gt; a.eval I
+  | .and f1 f2 =&gt; (f1.eval I) ∧ (f2.eval I)
+  | .or f1 f2 =&gt; (f1.eval I) ∨ (f2.eval I)
+  | .not f =&gt; ¬(f.eval I)</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-def1.png" alt="Definition 1 (Venn regions). A Venn region of n sets S = {S1, …, Sn} is one of the 2^n set expressions ⋂ Si^αi where Si^αi is either Si or Si complement. By construction, the 2^n regions form a partition of U."><figcaption>VMCAI 2011, Definition 1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>A Venn region is fixed by choosing, for each set, inside or outside. In Lean, the
+      <em>profile</em> of an element is the list of variables whose set contains it, and the
+      region <code>P</code> is the set of elements with profile <code>P</code>. That makes
+      "the regions partition <i>U</i>" true by construction: every element has exactly one
+      profile.</p>
+    </div>
+    <div><pre class="lean">/-- A Venn region of `vs`: the list of variables of `vs` it lies inside. -/
+abbrev Region := List Nat
+
+/-- The profile of `e`: the variables of `vs` whose set contains `e`. -/
+def Interp.profile (I : Interp E) (vs : List Nat) (e : E) : Region :=
+  vs.filter (fun s =&gt; decide (e ∈ I.sets s))
+
+/-- The set denoted by region `P`: the elements of `U` whose profile is `P`. -/
+def Interp.region (I : Interp E) (vs : List Nat) (P : Region) : Finset E :=
+  I.U.filter (fun e =&gt; I.profile vs e = P)</pre></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 3 -->
+<section id="s31">
+  <h2>3 · The simple decision procedure</h2>
+  <p class="lede">A formula only cares about how many elements lie in each Venn region, and those
+  numbers obey linear arithmetic. So one integer variable per region turns QFBAPA into integer
+  linear arithmetic.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-31-intro.png" alt="3.1 A Simple Decision Procedure for QFBAPA. A simple technique for solving QFBAPA formulas is to reduce the problem to integer linear arithmetic as follows. Introduce a fresh integer variable for each Venn region in venn(vars(φ))."><figcaption>VMCAI 2011, §3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>A formula over sets <i>A</i>, <i>B</i>, <i>C</i> cuts the universe into 2³ = 8
+      regions, so it gets 8 new integer variables. The regions are all the sublists of the
+      variable list. The new variables are tagged <code>.inr P</code>, so they cannot clash
+      with the formula's own integer variables, tagged <code>.inl i</code> (<code>⊕</code> is a
+      disjoint union of types).</p>
+    </div>
+    <div><pre class="lean">/-- All `2^n` Venn regions of `vs`. -/
+def regions (vs : List Nat) : List Region := vs.sublists
+
+/-- Variables of the LIA formula: original integer variables, and one per region. -/
+abbrev LVar := Nat ⊕ Region</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-31-sums.png" alt="Finally, use sums over the integer variables representing the Venn regions to rewrite the cardinality constraints."><figcaption>VMCAI 2011, §3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>A cardinality |<i>S</i>| becomes the sum of the variables of the regions inside
+      <i>S</i>. The paper leaves implicit <em>which</em> regions those are; Lean has to say it.
+      Region <code>P</code> lies inside <i>S</i> when <i>S</i>, read as a Boolean formula in which
+      each variable is true exactly if it is in <code>P</code>, comes out true. The definition is
+      by <em>pattern matching</em>: one line per constructor.</p>
+    </div>
+    <div><pre class="lean">/-- Is region `P` inside the set denoted by `t`? Evaluate `t` as a Boolean expression,
+with variable `s` true iff `s ∈ P`. -/
+def SetTerm.memb (P : Region) : SetTerm → Bool
+  | .var s =&gt; decide (s ∈ P)
+  | .empty =&gt; false
+  | .universal =&gt; true
+  | .union a b =&gt; a.memb P || b.memb P
+  | .intersection a b =&gt; a.memb P &amp;&amp; b.memb P
+  | .difference a b =&gt; a.memb P &amp;&amp; !b.memb P
+  | .complement a =&gt; !a.memb P
+
+/-- Step 3: `|t|` becomes the sum of `k_P` over the regions `P` inside `t`. -/
+def cardLin (vs : List Nat) (t : SetTerm) : LinTerm LVar :=
+  .sum (((regions vs).filter (t.memb ·)).map .inr)</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-31-rewrite.png" alt="Rewrite each constraint of the form S1 = S2 as S1 ⊆ S2 ∧ S2 ⊆ S1, and each constraint of the form S1 ⊆ S2 as |S1 \ S2| = 0."><figcaption>VMCAI 2011, §3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>Set equations and inclusions become cardinality constraints too. The whole
+      translation is an ordinary function from formulas to formulas, which Lean can run
+      (<code>#eval</code>); <code>toLIA</code> also adds <code>k_P ≥ 0</code> for every region.</p>
+    </div>
+    <div><pre class="lean">/-- Step 2: `S ⊆ T` becomes `|S \ T| = 0`, and `S = T` becomes `S ⊆ T ∧ T ⊆ S`. -/
+def subsetLin (vs : List Nat) (S T : SetTerm) : LinFormula LVar :=
+  .eq (cardLin vs (.difference S T)) (.const 0)
+
+/-- The whole reduction: the translated formula, plus step 4, `k_P ≥ 0`. -/
+def toLIA (φ : Formula) : LinFormula LVar :=
+  let vs := φ.setVars
+  .and (φ.toLin vs) (.conj ((regions vs).map fun P =&gt; .le (.const 0) (.var (.inr P))))</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/tr-31-example.png" alt="As an example, consider the formula |A| > 1 ∧ A ⊆ B ∧ |B ∩ C| ≤ 2 and the naming of the Venn regions shown in Figure 2. Rewrite the constraints as k1 + k4 + k5 + k7 > 1 ∧ k1 + k5 = 0 ∧ k7 + k6 ≤ 2 ∧ ki ≥ 0."><figcaption>Technical report, §3.1 (the worked example is not in the proceedings)</figcaption></figure>
+      <figure class="shot"><img src="img/tr-31-fig2.png" alt="Fig. 2. Naming of the Venn regions of set variables A, B, and C using integer variables."><figcaption>Technical report, Fig. 2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <div class="lab" id="lab">
+        <div class="lab-head">
+          <h3>Figure 2, live</h3>
+          <span class="small">Up to three sets. Hover a constraint to see its regions.</span>
+        </div>
+        <div class="formula-row">
+          <input id="formula" spellcheck="false" autocomplete="off" aria-label="Formula">
+          <button class="primary" id="solve">Find a model</button>
+        </div>
+        <div class="keys" id="keys" aria-label="Insert symbol"></div>
+        <div class="presets" id="presets"></div>
+        <div class="err" id="err" role="alert"></div>
+        <div class="lab-body">
+          <div class="venn" id="venn"></div>
+          <ul class="cons" id="cons"></ul>
+          <div class="result" id="result" hidden></div>
+        </div>
+      </div>
+      <p class="small" style="margin-top:10px">With three sets the figure uses the paper's names
+      <i>k</i>₀ … <i>k</i>₇; hover a region label to see its Lean name. The translation is a
+      JavaScript copy of <code>toLIA</code>, tested against Lean's own
+      <code>#eval toLIA example31</code> (<code>presentation/test.js</code>). Finding a model is a
+      bounded search, not a decision procedure.</p>
+    </div>
+    <div><pre class="lean">/-- The whole reduction: the translated formula, plus step 4, `k_P ≥ 0`. -/
+def toLIA (φ : Formula) : LinFormula LVar :=
+  let vs := φ.setVars
+  .and (φ.toLin vs) (.conj ((regions vs).map fun P =&gt; .le (.const 0) (.var (.inr P))))
+
+/-! ### The example of §3.1: `|A| &gt; 1 ∧ A ⊆ B ∧ |B ∩ C| ≤ 2`
+
+With `A, B, C` the set variables 0, 1, 2, and `|A| &gt; 1` written `2 ≤ |A|`. In the
+output, `Sum.inr [0, 2]` is the variable for the region `A ∩ Bᶜ ∩ C`. -/
+def example31 : Formula :=
+  let A := SetTerm.var 0
+  let B := SetTerm.var 1
+  let C := SetTerm.var 2
+  .and (.atom (.intLe (.const 2) (.card A)))
+    (.and (.atom (.subset A B)) (.atom (.intLe (.card (.intersection B C)) (.const 2))))
+
+#eval toLIA example31
+-- LinFormula.le (LinTerm.const 2)
+--   (LinTerm.sum [.inr [0], .inr [0, 1], .inr [0, 2], .inr [0, 1, 2]])
+-- …                 k₁       k₄          k₅          k₇</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/tr-31-model.png" alt="From the model for integer variables we can build a model for the QFBAPA formula by picking distinct elements from E for each Venn region. In this case we can construct, for example, U = {e1, e2}, A = {e1, e2}, B = {e1, e2}, C = {e2}."><figcaption>Technical report, §3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>This sentence is the soundness proof, and it hides an assumption: <i>E</i> must have
+      enough elements. The theorem is stated for an infinite <i>E</i>; <code>[Infinite E]</code>
+      is a hypothesis in square brackets, which Lean finds automatically, much like a
+      type-class constraint in Haskell. <code>needs_infinite</code> shows it cannot be dropped:
+      |<i>A</i>| = 2 has an integer model but no model over a one-element domain.</p>
+      <p>Read the main statement as: <em>φ has a model if and only if its translation has
+      one</em>. <code>∃ I : Interp E, φ.eval I</code> is "φ is true in some interpretation over
+      <i>E</i>"; <code>env</code> gives an integer to each variable of the translation.</p>
+    </div>
+    <div><pre class="lean">/-- **§3.1.** Over an infinite domain, `φ` is satisfiable iff its translation is. -/
+theorem reduction_correct [Infinite E] (φ : Formula) :
+    (∃ I : Interp E, φ.eval I) ↔ ∃ env, (toLIA φ).eval env
+
+/-- **§3.1.** Over an infinite domain, `φ` is satisfiable iff its translation is. -/
+theorem reduction_correct [Infinite E] (φ : Formula) :
+    (∃ I : Interp E, φ.eval I) ↔ ∃ env, (toLIA φ).eval env :=
+  ⟨fun ⟨I, h⟩ =&gt; ⟨_, toLIA_complete I h⟩, fun ⟨_, h⟩ =&gt; toLIA_sound h⟩
+
+/-! ## Soundness fails for small domains
+
+`|A| = 2` has the LIA model `k_[A] = 2`, but no model over a one-element domain. -/
+def needsTwo : Formula := .atom (.intEq (.card (.var 0)) (.const 2))
+
+theorem needs_infinite :
+    (∃ env, (toLIA needsTwo).eval env) ∧ ¬ ∃ I : Interp Unit, needsTwo.eval I</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-31-cost.png" alt="This reduction is simple to understand and to implement, but always requires 2^N integer variables, where N is the number of elements in vars(φ)."><figcaption>VMCAI 2011, §3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The price is exponential: 2<sup>N</sup> variables for <i>N</i> sets. The rest of the
+      paper is about avoiding most of them, by splitting a conjunction into parts that only
+      need to agree on the sets they share. That rests on a simple symmetry, next.</p>
+    </div>
+    <div></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 4 -->
+<section id="perm">
+  <h2>4 · Permutations</h2>
+  <p class="lede">Elements have no identity of their own: renaming them changes nothing a
+  formula can see.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-def3a.png" alt="Definition 3. Let M be an interpretation and f : E → E a bijection from the interpretation domain to itself (a permutation function). We denote by f[M] the interpretation such that:"><figcaption>VMCAI 2011, Definition 3</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-def3b.png" alt="U^f[M] = {f(u) | u ∈ U^M}; for each set variable S, S^f[M] = {f(u) | u ∈ S^M}; for each integer variable k, k^f[M] = k^M."><figcaption>VMCAI 2011, Definition 3 (cont.)</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>A bijection of <i>E</i> is <code>Equiv.Perm E</code> in Mathlib. The image
+      <i>f</i>[<i>S</i>] of a finite set is <code>S.map f.toEmbedding</code>: <code>map</code>
+      takes an injective function (an <em>embedding</em>), so it keeps the information that
+      images have the same size, which is exactly what the proof needs.</p>
+      <p>Defining <code>I.perm f</code> requires proving its <code>sets_sub</code> field: if
+      <i>S</i> ⊆ <i>U</i> then <i>f</i>[<i>S</i>] ⊆ <i>f</i>[<i>U</i>].</p>
+    </div>
+    <div><pre class="lean">/-- Definition 3: the interpretation `f[M]`. The last field is the proof that the new
+set variables are still inside the new universe: `S ⊆ U` implies `f[S] ⊆ f[U]`. -/
+def Interp.perm (f : Equiv.Perm E) (I : Interp E) : Interp E where
+  U := I.U.map f.toEmbedding
+  sets s := (I.sets s).map f.toEmbedding
+  ints := I.ints
+  sets_sub s := Finset.map_subset_map.mpr (I.sets_sub s)</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-thm1.png" alt="Theorem 1. Let φ be a QFBAPA formula, M a model of φ and f : E → E a bijection, then f[M] ⊨ φ. Proof. Prove by induction that t^f[M] = f[t^M] for every set algebra term t. By bijectivity of f, |t^f[M]| = |f[t^M]|, so the values of all integer-valued terms remain invariant under f."><figcaption>VMCAI 2011, Theorem 1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The Lean proof follows the paper's three steps, one lemma each. One detail: the lemma
+      for formulas has to state <em>if and only if</em>. Proving only "true in <i>M</i> implies true
+      in <i>f</i>[<i>M</i>]" by induction gets stuck at a negation ¬ψ, which needs the converse for
+      ψ. The paper's "remains invariant" says the same, implicitly.</p>
+    </div>
+    <div><pre class="lean">/-- Step 1: `t^{f[M]} = f[t^M]` for every set term. -/
+theorem SetTerm.eval_perm (f : Equiv.Perm E) (I : Interp E) (t : SetTerm) :
+    t.eval (I.perm f) = (t.eval I).map f.toEmbedding
+
+/-- Step 3b: formulas have the same truth value in `f[M]` and `M`. -/
+theorem Formula.eval_perm (f : Equiv.Perm E) (I : Interp E) (φ : Formula) :
+    φ.eval (I.perm f) ↔ φ.eval I
+
+/-- **Theorem 1.** If `M ⊨ φ` and `f` is a bijection, then `f[M] ⊨ φ`. -/
+theorem theorem1 (φ : Formula) (I : Interp E) (f : Equiv.Perm E) (h : φ.eval I) :
+    φ.eval (I.perm f)</pre></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 5 -->
+<section id="s32">
+  <h2>5 · Decomposition</h2>
+  <p class="lede">Two constraints that share few sets only need to agree on the regions of the
+  shared sets. Within those regions, a permutation can line up the two models.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-def2.png" alt="Definition 2. We define ∼V to be the equivalence relation on interpretations, parametrized by a set of set variables V, such that M1 ∼V M2 ⟺ ∀v ∈ venn(V). |v^M1| = |v^M2|."><figcaption>VMCAI 2011, Definition 2</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-thm2.png" alt="Theorem 2. Let φ1 and φ2 be two QFBAPA formulas. Let V1 and V2 denote the sets of set variables appearing in φ1 and φ2, respectively. Let VS = V1 ∩ V2 be the set of shared variables. Let KS represent the set of shared integer variables. The QFBAPA formula φ ≡ φ1 ∧ φ2 is satisfiable if and only if there exists a model M1 for φ1 and a model M2 for φ2 such that, for each integer variable k ∈ KS, k^M1 = k^M2, and such that M1 ∼VS M2."><figcaption>VMCAI 2011, Theorem 2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p><code>I ∼[V] J</code> is a <em>notation</em> defined in the file, for "every Venn region
+      of <code>V</code> has the same size in <code>I</code> and <code>J</code>".</p>
+      <p>Theorem 2 says two models of the parts can be glued into one model of the whole if
+      they agree on the shared integer variables and on the sizes of the shared regions.
+      <code>φ₁.setVars.filter (· ∈ φ₂.setVars)</code> is <i>V</i>₁ ∩ <i>V</i>₂ as a list.</p>
+    </div>
+    <div><pre class="lean">/-- `M₁ ∼_V M₂`: every Venn region of `V` has the same number of elements in `M₁` and
+in `M₂`. -/
+def Interp.VennEquiv (V : List Nat) (I J : Interp E) : Prop :=
+  ∀ P ∈ regions V, (I.region V P).card = (J.region V P).card
+
+/-- **Theorem 2.** -/
+theorem theorem2 (φ₁ φ₂ : Formula) :
+    (∃ I : Interp E, φ₁.eval I ∧ φ₂.eval I) ↔
+      ∃ I₁ I₂ : Interp E, φ₁.eval I₁ ∧ φ₂.eval I₂ ∧
+        (∀ k ∈ φ₁.intVars, k ∈ φ₂.intVars → I₁.ints k = I₂.ints k) ∧
+        (I₁ ∼[φ₁.setVars.filter (· ∈ φ₂.setVars)] I₂)</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-thm2-proof.png" alt="Proof of Theorem 2: construct a bijection f on E such that f[v^M2] = v^M1 for each Venn region v of venn(VS), from bijections fv between regions of equal size, extended to E; then M = M1 ∪ f[M2] is a model of φ1 and of φ2 (by Theorem 1)."><figcaption>VMCAI 2011, proof of Theorem 2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The heart of the proof is the <em>gluing lemma</em>: equal region sizes give a
+      bijection region by region, extended to all of <i>E</i>. Extending a finite bijection to a
+      permutation of <i>E</i> is a Mathlib lemma about cardinals
+      (<code>Cardinal.extend_function_finite</code> and <code>…_of_lt</code>), which works for
+      finite and infinite <i>E</i> alike.</p>
+    </div>
+    <div><pre class="lean">/-- **The gluing lemma** (the core of the proofs of Theorems 2 and 3): if `J ∼_W I`,
+some permutation of `E` maps every region of `W` in `J` onto the same region in `I`. -/
+theorem exists_perm_of_vennEquiv {W : List Nat} {I J : Interp E} (h : J ∼[W] I) :
+    ∃ f : Equiv.Perm E, ∀ P ∈ regions W, (J.region W P).map f.toEmbedding = I.region W P</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-procedure.png" alt="A decision procedure based on decompositions: independently for φ1 to φn, introduce integer variables for the regions of venn(V1), …, venn(Vn), then introduce fresh variables for the regions of venn(VS), and constrain the sums of variables representing the same regions to be equal. Example: |A \ B| > |A ∩ B| ∧ B ∩ C ∩ D = ∅ ∧ |B \ D| > |B \ C|, with φ1 the first conjunct and φ2 the other two."><figcaption>VMCAI 2011, §3.2</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-fig2.png" alt="Fig. 2. Independent naming of the Venn regions of set variables V1 = {A, B}, VS = {B}, and V2 = {B, C, D}."><figcaption>VMCAI 2011, Fig. 2</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-procedure-b.png" alt="The integer constraints: k1 > k3 (reduction of φ1) ∧ k13 = 0 ∧ k7 + k10 > k7 + k11 (reduction of φ2) ∧ k4 = k0 + k1 = k6 + k8 + k9 + k12 (representations of |Bᶜ|) ∧ k5 = k2 + k3 = k7 + k10 + k11 + k13 (representations of |B|)."><figcaption>VMCAI 2011, §3.2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <div class="lab">
+        <div class="lab-head">
+          <h3>Decomposition, live</h3>
+          <span class="small">Two conjuncts, up to three sets each.</span>
+        </div>
+        <div class="formula-row"><label class="fl">φ₁</label><input id="dec-f1" spellcheck="false" autocomplete="off" aria-label="First conjunct"></div>
+        <div class="formula-row"><label class="fl">φ₂</label><input id="dec-f2" spellcheck="false" autocomplete="off" aria-label="Second conjunct">
+          <button class="primary" id="dec-solve">Solve and glue</button></div>
+        <div class="keys" id="dec-keys"></div>
+        <div class="presets" id="dec-presets"></div>
+        <div class="err" id="dec-err" role="alert"></div>
+        <div class="venn3">
+          <div class="venn" id="dec-v1"></div>
+          <div class="venn" id="dec-vs"></div>
+          <div class="venn" id="dec-v2"></div>
+        </div>
+        <p class="small" id="dec-count"></p>
+        <h4>φ₁ over its own regions</h4><ul class="cons" id="dec-c1"></ul>
+        <h4>φ₂ over its own regions</h4><ul class="cons" id="dec-c2"></ul>
+        <h4>The shared regions, three ways</h4><ul class="cons" id="dec-link"></ul>
+        <div class="result" id="dec-result" hidden></div>
+      </div>
+    </div>
+    <div><pre class="lean">/-- The sum constraints linking conjunct `i` to the shared regions. -/
+def linkLin (φs : Fin n → Formula) (i : Fin n) : LinFormula (DVar n) :=
+  let W := sharedVarsOf φs i
+  .conj ((regions W).map fun w =&gt;
+    .eq (.sum (((regions (sharedVars φs)).filter (agreeOn W · w)).map
+              fun P =&gt; .inr (none, P)))
+        (.sum ((((φs i).setVars |&gt; regions).filter (agreeOn W · w)).map
+              fun Q =&gt; .inr (some i, Q))))
+
+/-- **Correctness of the decision procedure** (for infinite `E`, as in §3.1). -/
+theorem toLIADecomp_correct [Infinite E] (φs : Fin n → Formula) :
+    (∃ I : Interp E, ∀ i, (φs i).eval I) ↔ ∃ env, (toLIADecomp φs).eval env</pre>
+      <p class="small">The procedure for <i>n</i> conjuncts: each gets its own copy of the region
+      variables, the shared regions get theirs, and <code>linkLin</code> equates the sums that
+      describe the same shared region.</p></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-thm3.png" alt="Theorem 3. Let φ1, …, φn be n QFBAPA formulas, Vi = vars(φi), and VS the set of all variables that appear in at least two sets Vi and Vj. The formula φ1 ∧ … ∧ φn is satisfiable if and only if 1) there exist models M1, …, Mn such that Mi ⊨ φi and 2) there exists an interpretation M of the variables VS such that M ∼(VS ∩ Vi) Mi for each i."><figcaption>VMCAI 2011, Theorem 3</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-remark.png" alt="Remark. It is not sufficient that Mi ∼(Vi ∩ Vj) Mj for each pair; counterexample: φ1 ≡ |A| = 1 ∧ |B| = 1 ∧ |A ∩ B| = 1, φ2 ≡ |A| = 1 ∧ |C| = 1 ∧ |A ∩ C| = 1, φ3 ≡ |B| = 1 ∧ |C| = 1 ∧ |B ∩ C| = 0."><figcaption>VMCAI 2011, Remark</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>With more than two conjuncts, one interpretation <i>M</i> of all the shared sets has to
+      agree with each model. Theorem 3 as printed forgets the shared <em>integer</em> variables
+      (section 8); the Lean version includes them in <code>Thm3Conditions</code>.</p>
+      <p>The Remark's example is proved in Lean: models that agree pairwise, and a conjunction
+      with no model. Its proof unfolds the formulas and lets Lean compute with concrete finite
+      sets (<code>decide</code>).</p>
+    </div>
+    <div><pre class="lean">/-- The conditions of Theorem 3, *including* agreement on shared integer variables:
+models `Ms i ⊨ φs i`, agreeing on the integer variables they share, and an
+interpretation `M` with `M ∼_{V_S ∩ Vᵢ} Mᵢ` for every `i`. -/
+def Thm3Conditions (φs : Fin n → Formula) (M : Interp E) (Ms : Fin n → Interp E) :
+    Prop :=
+  (∀ i, (φs i).eval (Ms i)) ∧
+  (∀ i j, ∀ k ∈ (φs i).intVars, k ∈ (φs j).intVars → (Ms i).ints k = (Ms j).ints k) ∧
+  (∀ i, M ∼[sharedVarsOf φs i] Ms i)
+
+/-- **Theorem 3**, with the agreement on shared integer variables. -/
+theorem theorem3 (φs : Fin n → Formula) :
+    (∃ I : Interp E, ∀ i, (φs i).eval I) ↔
+      ∃ (M : Interp E) (Ms : Fin n → Interp E), Thm3Conditions φs M Ms
+
+/-- The models of the three conjuncts agree pairwise on their shared variables, but
+the conjunction is unsatisfiable. (`E := Nat`: the models need two elements.) -/
+theorem remark :
+    (∃ Ms : Fin 3 → Interp Nat, (∀ i, (remarkφs i).eval (Ms i)) ∧
+        ∀ i j, Ms i ∼[(remarkφs i).setVars.filter (· ∈ (remarkφs j).setVars)] Ms j) ∧
+      ¬ ∃ I : Interp Nat, ∀ i, (remarkφs i).eval I</pre></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 6 -->
+<section id="s33">
+  <h2>6 · Hypertrees</h2>
+  <p class="lede">Conjuncts that share variables are linked; if the links form a tree, models
+  can be glued along it, one link at a time.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-def4.png" alt="Definition 4 (Hypertree Decomposition). Nodes are the variable sets Vi of the top-level conjuncts; hyperedges E are labelled by sets of variables l(E). (H1) two nodes sharing variables lie in a common hyperedge whose label contains their shared variables; (H2) a node is in a hyperedge iff it shares a variable with its label; (H3) H is acyclic."><figcaption>VMCAI 2011, Definition 4</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-hyper-footnote.png" alt="Footnote: a cycle is any set of at least two hyperedges such that there exists a node reachable from itself by traversing all hyperedges in the set; in particular no two hyperedges intersect on more than one node."><figcaption>VMCAI 2011, footnote to (H3)</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>(H3) is formalized as the absence of a <em>Berge cycle</em>: distinct hyperedges and
+      distinct nodes, alternating, with each node in two consecutive hyperedges. For two
+      hyperedges this says they share at most one node, as the footnote requires.</p>
+      <p><code>Fin n</code> is the type of numbers below <code>n</code>; the conjuncts are a
+      function <code>Fin n → Formula</code>, and the hyperedges <code>Fin m → Hyperedge n</code>.</p>
+    </div>
+    <div><pre class="lean">/-- A Berge cycle of length `L ≥ 2` in the hypergraph with hyperedges `Es`. -/
+def HasBergeCycle (Es : Fin m → Hyperedge n) : Prop :=
+  ∃ (L : Nat) (_ : 2 ≤ L) (e : Fin L → Fin m) (v : Fin L → Fin n),
+    Function.Injective e ∧ Function.Injective v ∧
+      ∀ k, v k ∈ (Es (e k)).nodes ∧ v k ∈ (Es (e (finRotate L k))).nodes
+
+/-- **Definition 4.** `Es` is a hypertree decomposition of the conjunction `φs`. -/
+structure IsHypertreeDecomp (φs : Fin n → Formula) (Es : Fin m → Hyperedge n) : Prop where
+  /-- (H1) -/
+  shared : ∀ i j, i ≠ j → (∃ s ∈ (φs i).setVars, s ∈ (φs j).setVars) →
+    ∃ e, i ∈ (Es e).nodes ∧ j ∈ (Es e).nodes ∧
+      ∀ s ∈ (φs i).setVars, s ∈ (φs j).setVars → s ∈ (Es e).label
+  /-- (H2) -/
+  nodes_iff : ∀ e i, i ∈ (Es e).nodes ↔ ∃ s ∈ (φs i).setVars, s ∈ (Es e).label
+  /-- (H3) -/
+  acyclic : ¬ HasBergeCycle Es
+  /-- Labels are lists of variables without repetitions (our representation of sets). -/
+  label_nodup : ∀ e, (Es e).label.Nodup</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-fig3.png" alt="Fig. 3. A hypertree decomposition of formula (1): nodes {A,B}, {B,C}, {C,D,F}, {C,D,G}, {G,H}; hyperedges E1 labelled {B}, E2 labelled {C,D}, E3 labelled {G}."><figcaption>VMCAI 2011, Fig. 3</figcaption></figure>
+    </div>
+    <div class="prose">
+      <div class="lab">
+        <div class="lab-head">
+          <h3>Gluing along the tree</h3>
+          <span class="small">Formula (1) of the paper and its decomposition.</span>
+        </div>
+        <p class="small">Circles are conjuncts, squares hyperedges, with their (label) variables;
+        a line means "this conjunct is in this hyperedge". This <em>incidence graph</em> is a
+        forest exactly when there is no Berge cycle.</p>
+        <div class="venn" id="ht-svg"></div>
+        <div class="presets"><button class="primary" id="ht-step">Peel a leaf</button><button id="ht-reset">Start over</button></div>
+        <ol class="log" id="ht-log"></ol>
+      </div>
+    </div>
+    <div><pre class="lean">/-- Berge-acyclicity makes the incidence graph a forest. -/
+theorem incGraph_isAcyclic {Es : Fin m → Hyperedge n} (h : ¬ HasBergeCycle Es) :
+    (incGraph Es).IsAcyclic
+
+/-- **Amalgamation**, for any graph in which every nonempty set of vertices has a vertex
+with at most one neighbour inside it: forests (`exists_leaf`, giving `amalgamate`) and
+rooted forests (directly, `Calculus/Treewidth.lean`). Hypotheses as in `amalgamate`. -/
+theorem amalgamate_of_leaves [Infinite E] {G : SimpleGraph α}
+    (hG : ∀ S : Finset α, S.Nonempty → ∃ x ∈ S, ((restr G S).neighborSet x).Subsingleton)
+    (X : α → List Nat)
+    (Gm : α → Interp E) (hlink : ∀ u v, G.Adj u v → Gm u ∼[(X u).filter (· ∈ X v)] Gm v)
+    (c : Nat) (hc : ∀ v, (Gm v).U.card = c)
+    (hRIP : ∀ s u v, s ∈ X u → s ∈ X v → (restr G {w | s ∈ X w}).Reachable u v) :
+    ∃ K : Interp E, ∀ v, Realizes K (Gm v) (X v)</pre>
+      <p class="small"><code>amalgamate</code> is the general theorem behind the gluing, proved
+      by peeling leaves; it is not specific to hypertrees. <code>Realizes K J X</code> says that
+      <code>K</code> contains a permuted copy of <code>J</code> on the variables <code>X</code>.</p></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-hyper-reduction.png" alt="Reduction to integer arithmetic from hypertrees: integer variables for the regions of each node Vi and of each label l(E); for each node Vi and each hyperedge E with Vi ∈ l(E), and each region v of venn(Vi ∩ l(E)), the sums of the variables of the regions inside v are equal."><figcaption>VMCAI 2011, §3.3</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The paper states this reduction without a proof. Formalizing it showed it is
+      <em>unsound</em>: conjuncts in different connected components are never forced to agree
+      on |<i>U</i>|. "|<i>U</i>| = 1" and "|<i>U</i>| = 2" share no variables, so the empty
+      hypergraph is a decomposition, and the reduction is satisfiable while the conjunction is
+      not. The repair adds one equation per conjunct (<code>universeLin</code>), and then the
+      reduction is correct; this is new, machine-checked material.</p>
+    </div>
+    <div><pre class="lean">theorem hypertree_paper_false :
+    (∃ env, (toLIAHypertreePaper hcφs hcEs).eval env) ∧
+      ¬ ∃ I : Interp E, ∀ i, (hcφs i).eval I
+
+/-- Consecutive nodes agree on `|U|`. -/
+def universeLin (φs : Fin n → Formula) : LinFormula (HVar n m) :=
+  .conj (((List.finRange n).zip (List.finRange n).tail).map fun (i, j) =&gt;
+    .eq (nodeUniv φs i) (nodeUniv φs j))
+
+/-- **Correctness of the (repaired) hypertree reduction**; not proved in the paper. -/
+theorem toLIAHypertree_correct [Infinite E] (φs : Fin n → Formula)
+    (Es : Fin m → Hyperedge n) (hH : IsHypertreeDecomp φs Es) :
+    (∃ I : Interp E, ∀ i, (φs i).eval I) ↔ ∃ env, (toLIAHypertree φs Es).eval env</pre></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 7 -->
+<section id="np">
+  <h2>7 · QFBAPA is in NP</h2>
+  <p class="lede">Kuncak and Rinard (2007): a satisfiable formula always has a model in which
+  only polynomially many Venn regions are nonempty. So one can guess those regions instead of
+  listing all 2<sup>N</sup>.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/kr-encoding.png" alt="Instead of this exponentially large formula, the idea is to check the satisfiability of an asymptotically smaller formula with N assignments β1, …, βN of fresh propositional variables pij. Let d = p + 1; N(d) is polynomial in d."><figcaption>Kuncak–Rinard, CADE 2007, §2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>Instead of one variable per region, use <i>N</i> <em>generic</em> regions; each has a
+      size <i>l<sub>j</sub></i> and a propositional bit per set saying whether it lies inside
+      that set. |<i>S</i>| becomes Σ<sub>j</sub> ite(⟦<i>S</i>⟧<sub>β<sub>j</sub></sub>,
+      <i>l<sub>j</sub></i>, 0). The Lean encoding targets linear arithmetic with Boolean variables
+      and <code>ite</code>, as in SMT-LIB.</p>
+      <p>With <i>d</i> cardinality terms, <i>N</i> = 4<i>d</i>² generic regions suffice, so the
+      encoding is polynomial and QFBAPA reduces to quantifier-free Presburger arithmetic,
+      which is in NP.</p>
+    </div>
+    <div><pre class="lean">/-- The encoding with `N` generic regions (the body of `makePA` in Fig. 3): the translated
+formula, and `l_j ≥ 0`. The paper also adds symmetry breaking, which is an optimization. -/
+def sparseLIA (φ : Formula) (N : Nat) : PFormula (SVar N) (Fin N × Nat) :=
+  .and (φ.toP N) (.conj ((List.finRange N).map fun j =&gt; .le (.const 0) (.var (.inr j))))
+
+/-- **Kuncak–Rinard 2007.** Over an infinite domain, `φ` is satisfiable iff its encoding with
+`N = 4d²` generic regions is satisfiable, where `d` is the number of cardinality terms. -/
+theorem sparseLIA_correct [Infinite E] (φ : Formula) :
+    (∃ I : Interp E, φ.eval I) ↔
+      ∃ env bv, (sparseLIA φ (4 * φ.cardTerms.length ^ 2)).eval env bv</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/kr-nicg.png" alt="Definition 2. X is a nonredundant integer cone generator for b, NICG(X, b), if b ∈ int_cone(X) and b ∉ int_cone(X \ {y}) for every y ∈ X. Lemma 1: if NICG(X, b), a 0/1 combination of X is the only combination with its value."><figcaption>Kuncak–Rinard, Definition 2 and Lemma 1</figcaption></figure>
+      <figure class="shot"><img src="img/kr-thm2.png" alt="g(d) = max{n | 2^n ≤ (n+1)^d}. Theorem 2. Let X ⊆ {0,1}^d, NICG(X), and N = |X|. Then for d ≥ 2, N ≤ g(d) ≤ (1 + ε(d)) d log2 d. Proof: the 2^N subsets of X have distinct sums, and there are only (N+1)^d possible sums."><figcaption>Kuncak–Rinard, Theorem 2</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p>The region sizes of a model make the vector of cardinalities a nonnegative integer
+      combination of 0/1 vectors, one per region. Keep only a <em>nonredundant</em> set of
+      them; its 2<sup><i>N</i></sup> subsets have distinct sums, and there are only
+      (<i>N</i>+1)<sup><i>d</i></sup> possible sums: pigeonhole. Lean proves the cruder but
+      explicit <i>N</i> ≤ 4<i>d</i>²; any polynomial is enough.</p>
+      <div class="lab">
+        <div class="lab-head"><h3>How big is that?</h3></div>
+        <p class="small">sets <i>N</i> = <b id="kr-nv"></b> <input type="range" id="kr-n" min="1" max="40" value="20" aria-label="number of sets">
+        <br>cardinality terms <i>d</i> = <b id="kr-dv"></b> <input type="range" id="kr-d" min="1" max="40" value="10" aria-label="number of cardinality terms"></p>
+        <table class="gloss"><tbody>
+          <tr><td>regions in the simple procedure, 2<sup>N</sup></td><td id="kr-naive"></td></tr>
+          <tr><td>nonempty regions needed, <i>g</i>(<i>d</i>)</td><td id="kr-g"></td></tr>
+          <tr><td>the bound proved in Lean, 4<i>d</i>²</td><td id="kr-4d2"></td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    <div><pre class="lean">/-- Definition 2: `X` is a nonredundant integer cone generator for `b`. -/
+def NICG (X : Finset (Vec d)) (b : Vec d) : Prop :=
+  InCone X b ∧ ∀ y ∈ X, ¬ InCone (X.erase y) b
+
+/-- **Theorem 2.** A nonredundant generator of `0/1` vectors with `N` elements satisfies
+`2^N ≤ (N+1)^d`: its `2^N` subsets have distinct sums, and every coordinate of a sum is
+between `0` and `N`. -/
+theorem theorem2 {X : Finset (Vec d)} {b : Vec d} (h : NICG X b)
+    (h01 : ∀ x ∈ X, ∀ i, x i ≤ 1) : 2 ^ X.card ≤ (X.card + 1) ^ d
+
+/-- **QFBAPA has polynomial sparse models.** A satisfiable formula with `d` cardinality
+terms has a model with at most `4d²` nonempty Venn regions. -/
+theorem sparse_model_poly [Infinite E] {φ : Formula} (h : ∃ I : Interp E, φ.eval I) :
+    ∃ (I : Interp E) (Y : Finset Region), φ.eval I ∧
+      (∀ P ∈ regions φ.setVars, P ∉ Y → I.region φ.setVars P = ∅) ∧
+      Y.card ≤ 4 * φ.cardTerms.length ^ 2</pre></div>
+  </div>
+</section>
+
+<!-- ======================================================================= 8 -->
+<section id="found">
+  <h2>8 · What the proof checker found</h2>
+  <p class="lede">The main results hold. Five statements, though, are wrong or incomplete as
+  printed; each is now repaired, and each counterexample is a theorem in Lean.</p>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/tr-31-model.png" alt="From the model for integer variables we can build a model for the QFBAPA formula by picking distinct elements from E for each Venn region."><figcaption>§3.1</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p><b>1. §3.1 needs a large domain.</b> Picking distinct elements for each region needs
+      enough of them. Repair: assume <i>E</i> infinite (or add Σ<i>k</i> ≤ |<i>E</i>|).</p>
+    </div>
+    <div><pre class="lean">theorem needs_infinite :
+    (∃ env, (toLIA needsTwo).eval env) ∧ ¬ ∃ I : Interp Unit, needsTwo.eval I</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-thm3.png" alt="Theorem 3 as printed."><figcaption>Theorem 3</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p><b>2. Theorem 3 forgets the shared integer variables.</b> <i>k</i> = 0 and <i>k</i> = 1
+      share no sets, so the conditions hold, but the conjunction is unsatisfiable. Repair: the
+      models must agree on shared integer variables (as Theorem 2 does). The technical report
+      also had a typo in Theorem 2 (<i>K<sub>V</sub></i> for <i>K<sub>S</sub></i>), fixed in the
+      proceedings.</p>
+    </div>
+    <div><pre class="lean">/-- Theorem 3 *as stated in the paper*, without the integer condition, is false:
+`k = 0` and `k = 1` share no set variables, so the conditions hold, but their
+conjunction is unsatisfiable. (`E` is arbitrary: no elements are needed.) -/
+theorem theorem3_as_stated_false :
+    let φs : Fin 2 → Formula</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-lemma1a.png" alt="Lemma 1, first part."><figcaption>Lemma 1</figcaption></figure>
+      <figure class="shot"><img src="img/vmcai-lemma1b.png" alt="Lemma 1, conclusion: there exists a model Md such that for any two non-shared sets Si, Sj of different conjuncts, if Si differs from every shared set in Mi, Sj from every shared set in Mj, and one of them is nonempty, then Md ⊨ Si ≠ Sj."><figcaption>Lemma 1 (cont.)</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p><b>3. Lemma 1 is false.</b> Its condition excludes a non-shared set being <em>equal</em> to
+      a shared set, but not being determined by them in another way. With
+      φ₁ ≡ <i>A</i> = <i>B</i> ∩ <i>C</i> ∧ |<i>A</i>| = 1 ∧ |<i>B</i>| = 2 ∧ |<i>C</i>| = 2 and
+      φ₂ ≡ <i>D</i> = <i>B</i> ∩ <i>C</i>, every model has <i>A</i> = <i>D</i>, yet the lemma promises
+      one with <i>A</i> ≠ <i>D</i>. §4 of the paper relies on this lemma to argue that theory
+      combination is complete; that argument needs another look.</p>
+    </div>
+    <div><pre class="lean">/-- The counterexample: `φ₁ ≡ A = B ∩ C ∧ |A| = 1 ∧ |B| = 2 ∧ |C| = 2` and
+`φ₂ ≡ D = B ∩ C`, with `A, B, C, D` the set variables 0, 1, 2, 3. Every model of the
+conjunction has `A = B ∩ C = D`, yet the conditions of Lemma 1 hold, with `A ≠ B`,
+`A ≠ C`, `A ≠ ∅` in `M₁` and `D ≠ B`, `D ≠ C` in `M₂`. -/
+def lemma1Counterφs : Fin 2 → Formula :=
+  let A := SetTerm.var 0
+  let B := SetTerm.var 1
+  let C := SetTerm.var 2
+  let D := SetTerm.var 3
+  ![.and (.atom (.setEq A (.intersection B C)))
+        (.and (cardEq A 1) (.and (cardEq B 2) (cardEq C 2))),
+    .atom (.setEq D (.intersection B C))]
+
+theorem lemma1_as_stated_false : ¬ Lemma1Statement Nat</pre></div>
+  </div>
+
+  <div class="row">
+    <div>
+      <figure class="shot"><img src="img/vmcai-hyper-reduction.png" alt="The hypertree reduction."><figcaption>§3.3</figcaption></figure>
+    </div>
+    <div class="prose">
+      <p><b>4. The hypertree reduction is unsound</b> (section 6): disconnected parts never
+      agree on |<i>U</i>|. Repair: link all universe sizes. The repaired reduction is proved
+      correct, which the paper did not attempt.</p>
+      <p><b>5. Small readings.</b> (H1) must be read for <i>i</i> ≠ <i>j</i>, and "<i>V<sub>i</sub></i> ∈
+      <i>l</i>(<i>E</i>)" in the reduction must be "<i>V<sub>i</sub></i> ∈ <i>E</i>".</p>
+    </div>
+    <div><pre class="lean">theorem hypertree_paper_false :
+    (∃ env, (toLIAHypertreePaper hcφs hcEs).eval env) ∧
+      ¬ ∃ I : Interp E, ∀ i, (hcφs i).eval I</pre></div>
+  </div>
+</section>
+
+<footer>Formalization: <code>Sets/QFBAPA/</code> in this repository, built with Lean 4 and
+Mathlib. Paper excerpts are quoted for commentary from the VMCAI 2011 version (and, where noted,
+the EPFL technical report) and from Kuncak and Rinard, CADE 2007. This page is generated by
+<code>presentation/build.py</code>, which copies every Lean statement from the source files.</footer>
+</main>
+
+<script src="qfbapa.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
