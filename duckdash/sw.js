@@ -1,8 +1,8 @@
 // Duck Dash service worker: keeps the whole game cached so it works offline.
 // Built by vite.config.ts, which fills in the version and the list of files to precache.
-const VERSION = '20261218135056902';
+const VERSION = '20261218135432209';
 const PRECACHE = [
-  "assets/index-C280u_jj.js",
+  "assets/index-Co59pU5L.js",
   "assets/index-DYsFRecp.css",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
