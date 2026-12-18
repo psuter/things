@@ -15,8 +15,8 @@
     <link rel="manifest" href="/duckdash/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/duckdash/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/duckdash/icons/apple-touch-icon.png" />
-    <script type="module" crossorigin src="/duckdash/assets/index-rpkSPRD6.js"></script>
-    <link rel="stylesheet" crossorigin href="/duckdash/assets/index-DYsFRecp.css">
+    <script type="module" crossorigin src="/duckdash/assets/index-C5_W1u-i.js"></script>
+    <link rel="stylesheet" crossorigin href="/duckdash/assets/index-Ck4fXWHF.css">
   </head>
   <body>
     <div id="app">
@@ -40,13 +40,17 @@
             <div class="swatches"></div>
           </div>
         </div>
+        <div class="row levelpick">
+          <button class="round" id="lvPrev" aria-label="Previous level">◀</button>
+          <span id="lvLabel">Level 1</span>
+          <button class="round" id="lvNext" aria-label="Next level">▶</button>
+        </div>
         <div class="row">
           <button class="big" id="play1">1 Duck</button>
           <button class="big green" id="play2">2 Ducks</button>
         </div>
         <div class="row small">
           <button class="toggle" id="soundBtn">🔊 Sound on</button>
-          <span class="best" id="bestTitle"></span>
         </div>
       </div>
 
@@ -55,7 +59,7 @@
         <h2>Paused</h2>
         <div class="col">
           <button class="big green" id="resumeBtn">▶ Keep going</button>
-          <button class="big" id="restartBtn">↻ Start over</button>
+          <button class="big" id="restartBtn">↻ Restart level</button>
           <button class="big gray" id="menuBtn">🏠 Menu</button>
         </div>
       </div>
@@ -71,7 +75,7 @@
         </div>
         <p class="best" id="overBest"></p>
         <div class="row">
-          <button class="big green" id="againBtn">↻ Play again</button>
+          <button class="big green" id="againBtn">↻ Try again</button>
           <button class="big gray" id="overMenuBtn">🏠 Menu</button>
         </div>
       </div>
