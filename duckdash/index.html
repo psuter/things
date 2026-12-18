@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Duck Dash" />
+    <meta name="theme-color" content="#9fd3ee" />
+    <title>Duck Dash</title>
+    <link rel="manifest" href="/duckdash/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/duckdash/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/duckdash/icons/apple-touch-icon.png" />
+    <script type="module" crossorigin src="/duckdash/assets/index-C280u_jj.js"></script>
+    <link rel="stylesheet" crossorigin href="/duckdash/assets/index-DYsFRecp.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+
+      <button id="pauseBtn" class="corner-btn hidden" aria-label="Pause">⏸</button>
+
+      <!-- Title screen -->
+      <div id="title" class="screen">
+        <h1 class="logo">Duck <span>Dash!</span></h1>
+        <p class="tag">Jump over rocks. Bonk the <b>Terrible Ducks</b>!</p>
+        <div class="pickers">
+          <div class="picker" id="picker0">
+            <canvas class="preview" width="160" height="140"></canvas>
+            <div class="label">Duck 1</div>
+            <div class="swatches"></div>
+          </div>
+          <div class="picker" id="picker1">
+            <canvas class="preview" width="160" height="140"></canvas>
+            <div class="label">Duck 2</div>
+            <div class="swatches"></div>
+          </div>
+        </div>
+        <div class="row">
+          <button class="big" id="play1">1 Duck</button>
+          <button class="big green" id="play2">2 Ducks</button>
+        </div>
+        <div class="row small">
+          <button class="toggle" id="soundBtn">🔊 Sound on</button>
+          <span class="best" id="bestTitle"></span>
+        </div>
+      </div>
+
+      <!-- Pause -->
+      <div id="pause" class="screen hidden">
+        <h2>Paused</h2>
+        <div class="col">
+          <button class="big green" id="resumeBtn">▶ Keep going</button>
+          <button class="big" id="restartBtn">↻ Start over</button>
+          <button class="big gray" id="menuBtn">🏠 Menu</button>
+        </div>
+      </div>
+
+      <!-- Game over -->
+      <div id="over" class="screen hidden">
+        <h2 id="overTitle">The Terrible Ducks got you!</h2>
+        <div class="stats">
+          <div><span class="num" id="overDist">0</span><span class="unit">meters</span></div>
+          <div><span class="num" id="overStars">0</span><span class="unit">⭐ stars</span></div>
+          <div><span class="num" id="overBonks">0</span><span class="unit">😎 bonks</span></div>
+        </div>
+        <p class="best" id="overBest"></p>
+        <div class="row">
+          <button class="big green" id="againBtn">↻ Play again</button>
+          <button class="big gray" id="overMenuBtn">🏠 Menu</button>
+        </div>
+      </div>
+
+      <div id="rotate" class="screen">
+        <div class="rot-icon">📱↻</div>
+        <h2>Turn your iPad sideways!</h2>
+      </div>
+    </div>
+  </body>
+</html>
